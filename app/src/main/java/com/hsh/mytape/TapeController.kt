@@ -59,6 +59,9 @@ class TapeController private constructor(private val app: Context) {
     private var lastQuery = ""
     private var host: Host? = null
 
+    /** ★ 빼기 애니메이션 예약 (곡마다) — 다시 누르면 취소 */
+    private val fadeJobs = HashMap<String, List<Runnable>>()
+
     init {
         val saved = store.load()
         saved.forEach { known[it.id] = it }
@@ -99,7 +102,12 @@ class TapeController private constructor(private val app: Context) {
     }
 
     private fun b(v: Boolean) = if (v) "1" else "0"
-    private fun rackIds() = state.rack.joinToString(",") { it.id }
+    /** 지금 보고 있는 탭의 곡들 (전체면 내 테이프 전부) — 다음 곡·랜덤·반복은 이 안에서 */
+    private fun shelf() = Tapes.filter(state.rack, state.tab)
+    private fun rackIds() = shelf().joinToString(",") { it.id }
+
+    /** 새로 꽂히는 곡의 글자 — 보고 있는 탭, 전체면 A */
+    private fun newSide() = state.tab.ifEmpty { "A" }
 
     // ------------------------------------------------------------------ 화면 붙이기·떼기
 
@@ -185,7 +193,7 @@ class TapeController private constructor(private val app: Context) {
         onPick = { tape ->
             val queue = when {
                 state.results.any { it.id == tape.id } -> state.results
-                state.rack.any { it.id == tape.id } -> state.rack
+                state.rack.any { it.id == tape.id } -> shelf().ifEmpty { state.rack }
                 else -> listOf(tape)
             }
             queue.forEach { known[it.id] = it }
@@ -194,11 +202,50 @@ class TapeController private constructor(private val app: Context) {
         },
         onStar = { tape ->
             known[tape.id] = tape
+            val inRack = state.rack.any { it.id == tape.id } && tape.id !in state.fading
+            if (inRack) {
+                // ★ 빼기: 별은 바로 ☆, 0.5초 동안 색이 빠진 뒤 줄이 접히며 빠진다
+                state = state.copy(fading = state.fading + tape.id)
+                val collapse = Runnable { state = state.copy(collapsing = state.collapsing + tape.id) }
+                val drop = Runnable {
+                    fadeJobs.remove(tape.id)
+                    val rack = Tapes.remove(state.rack, tape.id)
+                    store.save(rack)
+                    state = state.copy(
+                        rack = rack,
+                        fading = state.fading - tape.id,
+                        collapsing = state.collapsing - tape.id,
+                        tab = if (state.tab.isNotEmpty() && state.tab !in Tapes.sides(rack)) "" else state.tab,
+                    )
+                }
+                fadeJobs[tape.id] = listOf(collapse, drop)
+                main.postDelayed(collapse, 500)
+                main.postDelayed(drop, 820)
+                DebugLog.add("★ 내 테이프에서 뺌: ${tape.title.take(30)}")
+            } else if (tape.id in state.fading) {
+                // 빠지는 중에 다시 누르면 되살린다
+                state = state.copy(fading = state.fading - tape.id, collapsing = state.collapsing - tape.id)
+                fadeJobs.remove(tape.id)?.forEach { main.removeCallbacks(it) }
+            } else {
+                val rack = Tapes.put(state.rack, tape.copy(side = newSide()))
+                store.save(rack)
+                state = state.copy(rack = rack)
+                DebugLog.add("☆ 내 테이프(${newSide()})에 꽂음: ${tape.title.take(30)}")
+            }
+        },
+        onTab = { t ->
+            state = state.copy(tab = t, listOpen = true)
+        },
+        onSide = { tape, side ->
+            known[tape.id] = tape
             val inRack = state.rack.any { it.id == tape.id }
-            val rack = if (inRack) Tapes.remove(state.rack, tape.id) else Tapes.put(state.rack, tape)
+            val rack = if (inRack) Tapes.setSide(state.rack, tape.id, side) else Tapes.put(state.rack, tape.copy(side = side))
             store.save(rack)
-            state = state.copy(rack = rack)
-            DebugLog.add(if (inRack) "★ 내 테이프에서 뺌: ${tape.title.take(30)}" else "☆ 내 테이프에 꽂음: ${tape.title.take(30)}")
+            state = state.copy(
+                rack = rack,
+                tab = if (state.tab.isNotEmpty() && state.tab !in Tapes.sides(rack)) "" else state.tab,
+            )
+            DebugLog.add("플레이리스트 $side: ${tape.title.take(30)}")
         },
         onRemove = { tape ->
             val rack = Tapes.remove(state.rack, tape.id)
@@ -269,7 +316,7 @@ class TapeController private constructor(private val app: Context) {
     /** Rust 가 고른 테이프를 장착 — 랙 맨 앞에 꽂고 재생기에 싣는다 */
     private fun load(id: String) {
         val tape = known[id] ?: state.rack.firstOrNull { it.id == id } ?: state.results.firstOrNull { it.id == id } ?: return
-        val rack = Tapes.put(state.rack, tape)
+        val rack = Tapes.put(state.rack, tape.copy(side = newSide()))
         store.save(rack)
         store.rememberLast(tape.id)
         state = state.copy(tape = tape, rack = rack, listOpen = false, message = null)

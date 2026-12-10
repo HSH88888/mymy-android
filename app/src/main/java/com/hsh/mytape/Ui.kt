@@ -1,5 +1,22 @@
 package com.hsh.mytape
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,10 +46,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +64,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -84,6 +98,12 @@ data class UiState(
     val shuffle: Boolean = false,
     /** 끊김 기록 창이 열렸는지 (MADE IN HSH·카운터를 길게 누르면) */
     val logOpen: Boolean = false,
+    /** 내 테이프 탭 — "" 이면 전체, 아니면 A~G */
+    val tab: String = "",
+    /** ★ 를 빼는 중인 곡 — 0.5초 동안 색이 빠진다 */
+    val fading: Set<String> = emptySet(),
+    /** 색이 다 빠져 줄이 접히는 중인 곡 */
+    val collapsing: Set<String> = emptySet(),
     val logLines: List<String> = emptyList(),
 )
 
@@ -104,6 +124,10 @@ data class TapeActions(
     val onClearMessage: () -> Unit = {},
     /** 별 — 내 테이프에 꽂기/빼기 */
     val onStar: (Tape) -> Unit = {},
+    /** 내 테이프 탭 고르기 ("" = 전체) */
+    val onTab: (String) -> Unit = {},
+    /** 곡의 플레이리스트 글자 정하기 (A~G) */
+    val onSide: (Tape, String) -> Unit = { _, _ -> },
     val onBackground: () -> Unit = {},
     val onPrev: () -> Unit = {},
     val onRepeat: () -> Unit = {},
@@ -772,7 +796,7 @@ private val labelColors = listOf(
 )
 
 @Composable
-internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier) {
+internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier, showTabs: Boolean = true) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
@@ -806,23 +830,44 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier)
                 ShelfLabel("검색 결과 · TAP TO PLAY")
                 Spacer(Modifier.height(7.dp))
                 state.results.forEachIndexed { i, t ->
+                    val inRack = state.rack.firstOrNull { it.id == t.id }
                     TapeRow(
                         t, i, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) },
-                        starred = state.rack.any { it.id == t.id }, onStar = { actions.onStar(t) },
+                        starred = inRack != null && t.id !in state.fading, onStar = { actions.onStar(t) },
+                        side = inRack?.side ?: state.tab.ifEmpty { "A" }, sideActive = inRack != null,
+                        onSide = { L -> actions.onSide(t, L) },
                     )
                     ShelfBar()
                 }
                 Spacer(Modifier.height(10.dp))
             }
             if (state.rack.isNotEmpty()) {
-                ShelfLabel("내 테이프 · ${state.rack.size}")
+                if (showTabs) {
+                    RackTabs(state, actions, arrow = null)
+                } else {
+                    val shown = Tapes.filter(state.rack, state.tab).size
+                    ShelfLabel(if (state.tab.isEmpty()) "내 테이프 · ${state.rack.size}" else "내 테이프 ${state.tab} · $shown")
+                }
                 Spacer(Modifier.height(7.dp))
-                state.rack.forEachIndexed { i, t ->
-                    TapeRow(
-                        t, i + 1, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) },
-                        starred = true, onStar = { actions.onStar(t) },
-                    )
-                    ShelfBar()
+                Tapes.filter(state.rack, state.tab).forEachIndexed { i, t ->
+                    key(t.id) {
+                        // ★ 를 빼면: 0.5초 동안 색이 빠지고 → 줄이 접히며 아래 줄이 올라온다
+                        AnimatedVisibility(
+                            visible = t.id !in state.collapsing,
+                            enter = EnterTransition.None,
+                            exit = shrinkVertically(tween(300)) + fadeOut(tween(300)),
+                        ) {
+                            Column {
+                                TapeRow(
+                                    t, i + 1, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) },
+                                    starred = t.id !in state.fading, onStar = { actions.onStar(t) },
+                                    side = t.side, sideActive = true, onSide = { L -> actions.onSide(t, L) },
+                                    fading = t.id in state.fading,
+                                )
+                                ShelfBar()
+                            }
+                        }
+                    }
                 }
             } else if (!state.searching && state.results.isEmpty()) {
                 Spacer(Modifier.height(14.dp))
@@ -887,8 +932,14 @@ private fun TapeRow(
     onLong: () -> Unit,
     starred: Boolean = false,
     onStar: () -> Unit = {},
+    side: String = "A",
+    sideActive: Boolean = true,
+    onSide: (String) -> Unit = {},
+    fading: Boolean = false,
 ) {
-    val label = labelColors[index.mod(labelColors.size)]
+    // ★ 를 빼는 중 — 0.5초 동안 라벨 색이 빠진다
+    val fade by animateFloatAsState(if (fading) 1f else 0f, tween(500), label = "fade")
+    val label = lerp(labelColors[index.mod(labelColors.size)], Color(0xFF2C2925), fade * 0.85f)
     val dark = label.red * 0.299f + label.green * 0.587f + label.blue * 0.114f < 0.55f
     val ink = if (dark) Color(0xFFF2E9D4) else Palette.ink
     Row(
@@ -919,16 +970,8 @@ private fun TapeRow(
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // A 면 배지
-            Box(
-                Modifier
-                    .size(17.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFF2A251E).copy(alpha = 0.85f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("A", color = Palette.labelCream, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            }
+            // 플레이리스트 글자 판 (A~G) — 누르면 고르는 창
+            SideBadge(side, sideActive, onSide)
             Spacer(Modifier.width(8.dp))
             Text(
                 text = tape.title,
@@ -962,6 +1005,111 @@ private fun TapeRow(
             }
         }
         Spacer(Modifier.width(4.dp))
+    }
+}
+
+/** 줄 왼쪽 글자 판 — 누르면 A~G 고르는 창이 뜬다 */
+@Composable
+private fun SideBadge(side: String, active: Boolean, onSide: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    Box {
+        Box(
+            Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF2A251E).copy(alpha = 0.9f))
+                .border(1.dp, if (open) Palette.amber else Color.Transparent, RoundedCornerShape(3.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                side,
+                color = if (open) Color(0xFFF0C478) else Palette.labelCream.copy(alpha = if (active) 1f else 0.55f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        if (open) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(with(density) { (-4).dp.roundToPx() }, with(density) { 26.dp.roundToPx() }),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Row(
+                    Modifier
+                        .shadow(10.dp, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1E1B17))
+                        .border(1.dp, Palette.amber, RoundedCornerShape(8.dp))
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Tapes.LETTERS.forEach { L ->
+                        val on = L == side && active
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (on) Palette.amber else Color(0xFF302B25))
+                                .clickable {
+                                    open = false
+                                    onSide(L)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(L, color = if (on) Color(0xFF1E160E) else Color(0xFFE1D2B4), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * "▼ 내 테이프 · 44  [전체] [A] [B] …" — 한 줄 전체를 가운데 정렬.
+ * 숫자는 내 테이프 전체 곡 수, 글자 탭은 쓰고 있는 것만.
+ */
+@Composable
+internal fun RackTabs(state: UiState, actions: TapeActions, arrow: String?, onTitle: () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            (if (arrow != null) "$arrow  " else "") + "내 테이프 · ${state.rack.size}",
+            color = Palette.amber.copy(alpha = 0.9f),
+            fontSize = 12.sp,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTitle() },
+        )
+        Spacer(Modifier.width(12.dp))
+        val letters = Tapes.sides(state.rack)
+        (listOf("") + letters).forEach { t ->
+            val on = state.tab == t
+            Box(
+                Modifier
+                    .padding(horizontal = 3.dp)
+                    .height(24.dp)
+                    .widthIn(min = 28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (on) Palette.amber else Color(0xFF221E1A))
+                    .border(1.dp, if (on) Palette.amber else Color(0xFF50422F), RoundedCornerShape(5.dp))
+                    .clickable { actions.onTab(t) }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (t.isEmpty()) "전체" else t,
+                    color = if (on) Color(0xFF1E160E) else Color(0xFFDCCCAC),
+                    fontSize = if (t.isEmpty()) 11.sp else 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
     }
 }
 

@@ -33,9 +33,9 @@ class PreviewTest {
         Tape("dQw4w9WgXcQ", "Midnight Drive", "City Pop", 228),
         Tape("jfKfPfyJRdk", "lofi hip hop radio", "Lofi Girl", 3600),
         Tape("5qap5aO4i9A", "새벽 감성 플레이리스트", "새벽방", 2400),
-        Tape("36YnV9STBqc", "The Greatest Hits", "Retro", 210),
-        Tape("kJQP7kiw5Fk", "Acoustic Covers", "Cover Club", 195),
-        Tape("9bZkp7q19f0", "Road Trip Mix", "Drive", 260),
+        Tape("36YnV9STBqc", "The Greatest Hits", "Retro", 210, side = "B"),
+        Tape("kJQP7kiw5Fk", "Acoustic Covers", "Cover Club", 195, side = "B"),
+        Tape("9bZkp7q19f0", "Road Trip Mix", "Drive", 260, side = "C"),
         Tape("OPf0YbXqDm0", "Love Songs", "Oldies", 230),
         Tape("3JZ_D3ELwOQ", "90s Alternative", "Grunge", 245),
         Tape("fJ9rUzIMcZQ", "Saturday Night", "Disco", 220),
@@ -96,7 +96,7 @@ class PreviewTest {
 
     @Test
     fun coverRackOpen() {
-        render(statePlaying(rack.take(3)).copy(listOpen = true), "lofi", "$dir/mytape-cover-rack-preview.png")
+        render(statePlaying(listOf(rack[0], Tape("newTapeId01", "새로 찾은 곡 (별 안 누름)", "x", 200))).copy(listOpen = true, tab = "B"), "lofi", "$dir/mytape-cover-rack-preview.png")
     }
 
     @Test

@@ -12,6 +12,8 @@ data class Tape(
     val channel: String = "",
     val durationSec: Int = 0,
     val short: Boolean = false,
+    /** 플레이리스트 글자 A~G (카세트 A면 표시처럼 한 곡에 하나) */
+    val side: String = "A",
 )
 
 /**
@@ -69,10 +71,26 @@ object Tapes {
     fun indexOf(list: List<Tape>, id: String?): Int = list.indexOfFirst { it.id == id }
 
     /** 랙 맨 앞에 꽂기 — 같은 영상은 하나만, 최대 [max] 장 */
-    fun put(list: List<Tape>, tape: Tape, max: Int = 60): List<Tape> {
+    fun put(list: List<Tape>, tape: Tape, max: Int = 200): List<Tape> {
+        // 이미 꽂혀 있던 곡이면 원래 글자(플레이리스트)를 지킨다
+        val old = list.firstOrNull { it.id == tape.id }
+        val t = if (old != null) tape.copy(side = old.side) else tape
         val rest = list.filterNot { it.id == tape.id }
-        return (listOf(tape) + rest).take(max)
+        return (listOf(t) + rest).take(max)
     }
+
+    /** 곡의 플레이리스트 글자 바꾸기 (자리는 그대로) */
+    fun setSide(list: List<Tape>, id: String, side: String): List<Tape> =
+        list.map { if (it.id == id) it.copy(side = side) else it }
+
+    /** 쓰고 있는 글자들 (A~G 순서) */
+    fun sides(list: List<Tape>): List<String> = list.map { it.side }.distinct().sorted()
+
+    /** 탭으로 거르기 — "" 이면 전체 */
+    fun filter(list: List<Tape>, tab: String): List<Tape> =
+        if (tab.isEmpty()) list else list.filter { it.side == tab }
+
+    val LETTERS = listOf("A", "B", "C", "D", "E", "F", "G")
 
     fun remove(list: List<Tape>, id: String): List<Tape> = list.filterNot { it.id == id }
 
@@ -81,7 +99,7 @@ object Tapes {
 
     fun encode(list: List<Tape>): String = list.joinToString("\n") { t ->
         escape(t.id) + "\t" + escape(t.title) + "\t" + escape(t.channel) +
-            "\t" + t.durationSec + "\t" + if (t.short) "1" else "0"
+            "\t" + t.durationSec + "\t" + (if (t.short) "1" else "0") + "\t" + t.side
     }
 
     fun decode(raw: String?): List<Tape> {
@@ -95,6 +113,7 @@ object Tapes {
             if (id.isEmpty()) continue
             val duration = if (parts.size > 3) parts[3].toIntOrNull() ?: 0 else 0
             val short = parts.size > 4 && parts[4] == "1"
+            val side = parts.getOrNull(5)?.takeIf { it in LETTERS } ?: "A"
             out.add(
                 Tape(
                     id = id,
@@ -102,6 +121,7 @@ object Tapes {
                     channel = if (parts.size > 2) unescape(parts[2]) else "",
                     durationSec = duration,
                     short = short,
+                    side = side,
                 )
             )
         }

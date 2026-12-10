@@ -232,7 +232,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                 }
             }
         } else {
-            val peek = 46.dp
+            val peek = 54.dp
             Column(Modifier.fillMaxSize()) {
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 0.dp),
@@ -840,13 +840,9 @@ private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp) {
                         .clip(RoundedCornerShape(2.dp))
                         .background(Color(0xFF6B655C)),
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    (if (state.listOpen) "▾  " else "▴  ") + "내 테이프 · ${state.rack.size}",
-                    color = Palette.amber.copy(alpha = 0.85f),
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                )
+                Spacer(Modifier.height(5.dp))
+                // "▼ 내 테이프 · 44 [전체] [A] [B]…" — 가운데 정렬, 탭을 누르면 그 목록만 (닫혀 있으면 열림)
+                RackTabs(state, actions, arrow = if (state.listOpen) "▼" else "▲", onTitle = { actions.onToggleList() })
             }
             Box(
                 Modifier
@@ -854,7 +850,7 @@ private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp) {
                     .height(1.dp)
                     .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.amberDeep.copy(alpha = 0.5f), Color.Transparent))),
             )
-            RackPanel(state, actions, Modifier.weight(1f).padding(8.dp))
+            RackPanel(state, actions, Modifier.weight(1f).padding(8.dp), showTabs = false)
         }
     }
 }
