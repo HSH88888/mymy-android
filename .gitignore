@@ -9,6 +9,5 @@ local.properties
 *.log
 hs_err_pid*.log
 replay_pid*.log
-# 서명 키는 저장소에 올리지 않는다 (APK 는 미리 만든 뒤 따로 전달)
-app/mytape.keystore
+# 서명 키(app/mytape.keystore)는 GitHub 자동 빌드가 같은 키로 서명하도록 저장소에 둔다
 .attach_pid*
