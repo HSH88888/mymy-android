@@ -60,7 +60,13 @@ class PlayerEngine(private val context: Context) {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun baseWeb(): WebView {
-        val web = WebView(context)
+        // 화면이 꺼지거나 홈으로 나가도 웹뷰가 '보이는 중'이라고 여기게 한다 —
+        // 안 그러면 크롬 엔진이 숨은 페이지의 소리를 멈춰 백그라운드 재생이 끊긴다
+        val web = object : WebView(context) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(android.view.View.VISIBLE)
+            }
+        }
         web.setBackgroundColor(0x00000000)
         val s = web.settings
         s.javaScriptEnabled = true

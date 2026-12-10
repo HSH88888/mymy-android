@@ -97,14 +97,8 @@ data class TapeActions(
  */
 @Composable
 fun MyTapeScreen(state: UiState, actions: TapeActions, query: String, live: Boolean = true) {
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .brushedMetal(),
-    ) {
-        val wide = maxWidth >= 560.dp
-        if (wide) WideLayout(state, actions, query, live) else CompactLayout(state, actions, query, live)
-    }
+    // 사용자가 고른 카세트 플레이어 사진을 그대로 화면으로 쓴다 (PhotoDeck.kt)
+    PhotoTapeScreen(state, actions, query, live)
 }
 
 @Composable
@@ -755,7 +749,7 @@ private val labelColors = listOf(
 )
 
 @Composable
-private fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier) {
+internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier

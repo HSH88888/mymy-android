@@ -257,8 +257,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        // 화면을 떠나도 소리는 계속 — 상태 확인만 잠시 멈춘다
-        engine.stopPolling()
+        // 화면을 떠나도 소리는 계속 — 재생 중이면 상태 확인도 계속해야
+        // 곡이 끝났을 때 다음 테이프로 넘어가고 알림창 재생/일시정지가 맞는다
+        if (!state.playing) engine.stopPolling()
         voice.stop()
     }
 

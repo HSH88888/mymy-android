@@ -86,18 +86,28 @@ class PreviewTest {
         println("SHOT=" + path + " SIZE=" + w + "x" + h + " BYTES=" + out.length())
     }
 
+    // 사진은 MYTAPE_PREVIEW_DIR(없으면 /workspace/downloads)에 남는다 — 자동 빌드가 Releases 에 붙인다
+    private val dir = System.getenv("MYTAPE_PREVIEW_DIR") ?: "/workspace/downloads"
+
     @Test
     fun coverScreen() {
-        render(statePlaying(), "lofi", "/workspace/downloads/mytape-cover-preview.png")
+        render(statePlaying(), "", "$dir/mytape-cover-preview.png")
     }
 
     @Test
-    @Config(qualifiers = "w700dp-h777dp-xxhdpi")
-    fun unfoldedScreen() {
-        render(
-            statePlaying(rack.take(3)),
-            "",
-            "/workspace/downloads/mytape-unfolded-preview.png",
-        )
+    fun coverRackOpen() {
+        render(statePlaying(rack.take(3)).copy(listOpen = true), "lofi", "$dir/mytape-cover-rack-preview.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w750dp-h832dp-xxhdpi")
+    fun unfoldedPortrait() {
+        render(statePlaying(), "", "$dir/mytape-unfolded-portrait-preview.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w832dp-h750dp-xxhdpi")
+    fun unfoldedLandscape() {
+        render(statePlaying(rack.take(3)), "", "$dir/mytape-unfolded-landscape-preview.png")
     }
 }

@@ -34,6 +34,15 @@ jobs:
             exit 1
           }
 
+      - name: Screen previews (Robolectric)
+        continue-on-error: true
+        run: |
+          mkdir -p previews
+          MYTAPE_PREVIEW_DIR=$PWD/previews ./gradlew :app:testDebugUnitTest --tests 'com.hsh.mytape.PreviewTest' --no-daemon 2>&1 | tee test.log || {
+            grep -E "^e: |error:|What went wrong|FAILED|Exception" test.log | head -30 | while IFS= read -r l; do echo "::warning::$l"; done
+          }
+          ls -la previews
+
       - name: Name APK
         id: apk
         run: |
@@ -56,3 +65,12 @@ jobs:
           body: "폰에서 아래 APK 를 눌러 받아 설치하세요."
           files: ${{ steps.apk.outputs.file }}
           make_latest: true
+
+      - name: Publish previews
+        if: hashFiles('previews/*.png') != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: previews
+          name: 화면 미리보기 (확인용)
+          prerelease: true
+          files: previews/*.png
