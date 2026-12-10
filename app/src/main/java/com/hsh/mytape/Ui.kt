@@ -1095,7 +1095,7 @@ private fun TapeRow(
             )
             .border(
                 // 고른(듣는) 곡 — 잘 보이게 굵고 진한 주황 테두리
-                if (selected) 4.dp else 1.dp,
+                if (selected) 3.dp else 1.dp,
                 if (selected) Palette.amber else Color(0xFF0A0A0A),
                 RoundedCornerShape(4.dp),
             )
