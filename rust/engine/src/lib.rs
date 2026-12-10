@@ -10,6 +10,36 @@
 //! 폰(arm64)에서는 JNI 로 부르고(jni_shim.c), 컴퓨터 시험에서는 같은 함수를 직접 부른다.
 
 use std::os::raw::c_int;
+use std::sync::Mutex;
+
+pub mod deck;
+
+/// 앱 전체에 데크 두뇌는 하나
+static DECK: Mutex<Option<deck::Deck>> = Mutex::new(None);
+
+/// 데크 두뇌에 사건 한 줄을 넘기고 할 일을 받는다 (UTF-16). 돌려준 메모리는 mytape_free16 으로 푼다.
+#[no_mangle]
+pub extern "C" fn mytape_deck16(ptr: *const u16, len: c_int, out_len: *mut c_int) -> *mut u16 {
+    let input = String::from_utf16_lossy(unsafe { u16_slice(ptr, len) });
+    let reply = {
+        let mut guard = match DECK.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let d = guard.get_or_insert_with(deck::Deck::new);
+        d.handle(&input)
+    };
+    // 길이 = 용량이 되도록 상자에 담아 넘긴다 (mytape_free16 이 같은 크기로 푼다)
+    let boxed: Box<[u16]> = reply.encode_utf16().collect::<Vec<u16>>().into_boxed_slice();
+    let n = boxed.len();
+    if !out_len.is_null() {
+        unsafe { *out_len = n as c_int };
+    }
+    if n == 0 {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(boxed) as *mut u16
+}
 
 pub const VERSION: &str = "1.0.0";
 
@@ -288,13 +318,14 @@ pub extern "C" fn mytape_refine16(ptr: *const u16, len: c_int, out_len: *mut c_i
     let input = unsafe { u16_slice(ptr, len) };
     let text = String::from_utf16_lossy(input);
     let refined = refine_query(&text);
-    let mut buf = to_u16_vec(&refined);
+    let boxed: Box<[u16]> = to_u16_vec(&refined).into_boxed_slice();
     if !out_len.is_null() {
-        unsafe { *out_len = buf.len() as c_int };
+        unsafe { *out_len = boxed.len() as c_int };
     }
-    let p = buf.as_mut_ptr();
-    std::mem::forget(buf);
-    p
+    if boxed.is_empty() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(boxed) as *mut u16
 }
 
 /// 가장 좋은 후보의 자리(0부터). 없으면 -1.
@@ -334,8 +365,8 @@ pub extern "C" fn mytape_free16(ptr: *mut u16, len: c_int) {
 
 #[no_mangle]
 pub extern "C" fn mytape_version() -> c_int {
-    // 1.0.0 → 10000
-    10_000
+    // 1.1.0 → 10100 (데크 두뇌 추가)
+    10_100
 }
 
 // ------------------------------------------------------------------ 시험

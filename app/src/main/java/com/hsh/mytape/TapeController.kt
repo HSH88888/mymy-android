@@ -7,19 +7,23 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.util.TimeZone
 
 /**
- * 재생기(웹뷰)와 재생 상태를 화면(액티비티)이 아니라 앱 전체에 둔다.
+ * 재생기(웹뷰)와 화면 상태를 앱 전체에 하나 둔다 — 폴드를 열고 닫아 화면이 새로 만들어져도 노래가 이어진다.
  *
- * 폴드를 열고 닫으면 삼성이 화면을 새로 만들 수 있다. 예전에는 그때 재생기가 같이 지워져
- * 노래가 끊겼다. 이제 화면은 붙었다 떨어질 뿐이고, 재생기·테이프·재생 목록·'듣는 중'은 여기 남는다.
+ * 재생에 관한 판단·상태는 전부 Rust 데크 두뇌([Brain])가 한다.
+ * 여기는 사건을 Rust 에 알리고, Rust 가 돌려준 할 일(장착·재생·멈춤·알림·폴링·전체 화면 …)을 그대로 할 뿐이다.
+ * Kotlin 이 들고 있는 것은 랙(저장)·검색 결과·검색어 같은 화면 쪽 것뿐.
  */
 class TapeController private constructor(private val app: Context) {
 
-    /** 화면이 할 일 (마이크·알림 권한, 음성 인식은 화면이 있어야 한다) */
+    /** 화면이 할 일 (권한·음성·창 모양은 화면이 있어야 한다) */
     interface Host {
         fun askMic()
         fun askNotificationPermission()
+        fun goBackground()
+        fun applyFullScreen(on: Boolean)
     }
 
     companion object {
@@ -30,49 +34,62 @@ class TapeController private constructor(private val app: Context) {
             instance ?: synchronized(this) {
                 instance ?: TapeController(context.applicationContext).also { instance = it }
             }
+
+        private const val PREFS = "mytape_screen"
     }
 
     /** 웹뷰가 쓰는 Context — 붙은 화면으로 갈아 끼우고, 화면이 없을 때는 앱으로 둔다 */
     private val webContext = MutableContextWrapper(app)
     val engine = PlayerEngine(webContext)
     private val store = TapeStore(app)
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
     var state by mutableStateOf(UiState())
     var query by mutableStateOf("")
 
-    private var playQueue: List<Tape> = emptyList()
+    /** id → 테이프 (Rust 는 id 만 안다) */
+    private val known = HashMap<String, Tape>()
     private var autoPlayFirst = false
-    private var rawPosition = 0L
     private var lastQuery = ""
-    private var counterBase = 0L
-    private var servicePlaying = false
-
-    /** 사용자가 듣고 싶어 하는지 — 잠깐 멈칫(곡 바뀜·광고·버퍼링·화면 바뀜)해도 true 로 남는다 */
-    var wantPlay = false
-        private set
-
     private var host: Host? = null
 
     init {
         val saved = store.load()
+        saved.forEach { known[it.id] = it }
         val last = saved.firstOrNull { it.id == store.lastTapeId() } ?: saved.firstOrNull()
-        state = UiState(rack = saved, tape = last)
+        val offsetMin = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
+        run(Brain.send("init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0"))
+        last?.let { Brain.send("select", it.id) }
+        state = UiState(rack = saved, tape = last, fullScreen = Brain.last.fullScreen)
+        if (!NativeEngine.available) {
+            state = state.copy(message = "판단 엔진(.so)을 불러오지 못했어요: ${NativeEngine.loadError}")
+        }
 
-        engine.onUpdate = { u -> onPlayerUpdate(u) }
+        engine.onUpdate = { u ->
+            run(Brain.send(
+                "poll", u.positionMs.toString(), u.durationMs.toString(),
+                b(u.playing), b(u.hasVideo), b(u.ad),
+            ))
+        }
         engine.onResults = { list -> onSearchResults(list) }
-        engine.onEnded = { playNext() }
-        engine.onError = { msg -> state = state.copy(message = msg, searching = false, loading = false) }
-        MediaControls.onCommand = { cmd -> main.post { mediaCommand(cmd) } }
+        engine.onEnded = { run(Brain.send("ended")) }
+        engine.onPageStarted = { Brain.send("page") }
+        engine.onRendererGone = { run(Brain.send("renderer")) }
+        engine.onError = { msg -> state = state.copy(message = msg, searching = false) }
+        MediaControls.onCommand = { cmd -> main.post { run(Brain.send("media", cmd, rackIds())) } }
     }
+
+    private fun b(v: Boolean) = if (v) "1" else "0"
+    private fun rackIds() = state.rack.joinToString(",") { it.id }
 
     // ------------------------------------------------------------------ 화면 붙이기·떼기
 
     fun attach(activity: MainActivity) {
         host = activity
         webContext.baseContext = activity
-        MediaControls.onCommand = { cmd -> main.post { mediaCommand(cmd) } }
-        if (engine.currentTapeId != null) engine.startPolling()
+        MediaControls.onCommand = { cmd -> main.post { run(Brain.send("media", cmd, rackIds())) } }
+        activity.applyFullScreen(Brain.last.fullScreen)
     }
 
     /** 화면이 사라질 때 — 재생기는 그대로 두고 화면만 뗀다 */
@@ -81,22 +98,19 @@ class TapeController private constructor(private val app: Context) {
             host = null
             webContext.baseContext = app
         }
+        DebugLog.add(if (finishing) "화면 닫힘 (앱 끝)" else "화면 다시 만들기")
         // 정말로 앱을 닫는데 듣고 있지도 않을 때만 재생기를 정리한다
-        if (finishing && !wantPlay && !state.playing) {
+        if (finishing && !Brain.last.want && !Brain.last.playing) {
             engine.release()
+            Brain.send("unload")
         }
     }
 
-    fun onScreenHidden() {
-        // 화면을 떠나도 소리는 계속 — 듣는 중이면 상태 확인도 계속해야 다음 곡으로 넘어간다
-        if (!wantPlay && !state.playing) engine.stopPolling()
-    }
+    fun onScreenHidden() = run(Brain.send("hidden"))
 
-    fun onScreenShown() {
-        if (engine.currentTapeId != null) engine.startPolling()
-    }
+    fun onScreenShown() = run(Brain.send("shown"))
 
-    // ------------------------------------------------------------------ 화면 버튼
+    // ------------------------------------------------------------------ 화면 버튼 → Rust
 
     val actions = TapeActions(
         onQuery = { query = it },
@@ -108,39 +122,71 @@ class TapeController private constructor(private val app: Context) {
                 state.rack.any { it.id == tape.id } -> state.rack
                 else -> listOf(tape)
             }
-            playTape(tape, queue)
+            queue.forEach { known[it.id] = it }
+            known[tape.id] = tape
+            run(Brain.send("play", tape.id, queue.joinToString(",") { it.id }))
         },
         onRemove = { tape ->
             val rack = Tapes.remove(state.rack, tape.id)
             store.save(rack)
             state = state.copy(rack = rack)
         },
-        onToggle = {
-            val tape = state.tape
-            when {
-                tape == null -> host?.askMic()
-                // 아직 아무것도 틀지 않았으면(랙에서 고른 테이프) 여기서 장착한다
-                engine.currentTapeId == null -> playTape(tape, state.rack)
-                else -> {
-                    setWantPlay(!state.playing)
-                    engine.toggle()
-                }
-            }
-        },
-        onRew = { engine.seekBy(-10) },
-        onFf = { engine.seekBy(10) },
-        onStop = {
-            setWantPlay(false)
-            engine.stop()
-            counterBase = rawPosition
-            state = state.copy(playing = false, positionMs = 0)
-        },
-        onReset = {
-            counterBase = rawPosition
-            state = state.copy(positionMs = 0)
-        },
+        onToggle = { run(Brain.send("toggle", rackIds())) },
+        onRew = { run(Brain.send("rew")) },
+        onFf = { run(Brain.send("ff")) },
+        onStop = { run(Brain.send("stop")) },
+        onReset = { run(Brain.send("reset")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
+        onBackground = { run(Brain.send("background")) },
+        onFullScreen = { run(Brain.send("fullscreen")) },
+        onShowLog = { state = state.copy(logOpen = true, logLines = DebugLog.snapshot()) },
+        onHideLog = { state = state.copy(logOpen = false) },
     )
+
+    // ------------------------------------------------------------------ Rust 가 시킨 일 하기
+
+    private fun run(todo: List<Pair<String, String>>) {
+        for ((action, value) in todo) {
+            when (action) {
+                "LOAD" -> load(value)
+                "JS" -> if (value == "play") engine.resume() else engine.pause()
+                "SEEK" -> engine.seekBy(value.toIntOrNull() ?: 0)
+                "SEEKTO" -> engine.seekTo(value.toIntOrNull() ?: 0)
+                "SERVICE" -> state.tape?.let { PlaybackService.send(app, it.title, it.channel, value == "1") }
+                "POLL" -> if (value == "1") engine.startPolling() else engine.stopPolling()
+                "MIC" -> host?.askMic()
+                "NOTIF" -> host?.askNotificationPermission()
+                "MSG" -> state = state.copy(message = value)
+                "RACK" -> state = state.copy(listOpen = value == "1")
+                "FULLSCREEN" -> {
+                    val on = value == "1"
+                    prefs.edit().putBoolean("full", on).apply()
+                    host?.applyFullScreen(on)
+                }
+                "BACKGROUND" -> host?.goBackground()
+            }
+        }
+        val s = Brain.last
+        state = state.copy(
+            playing = s.playing,
+            loading = s.loading,
+            positionMs = s.counterMs,
+            durationMs = s.durationMs,
+            fullScreen = s.fullScreen,
+        )
+    }
+
+    /** Rust 가 고른 테이프를 장착 — 랙 맨 앞에 꽂고 재생기에 싣는다 */
+    private fun load(id: String) {
+        val tape = known[id] ?: state.rack.firstOrNull { it.id == id } ?: state.results.firstOrNull { it.id == id } ?: return
+        val rack = Tapes.put(state.rack, tape)
+        store.save(rack)
+        store.rememberLast(tape.id)
+        state = state.copy(tape = tape, rack = rack, listOpen = false, message = null)
+        engine.play(tape)
+        // 곡이 바뀌면 알림 제목도 바꾼다 (장착은 늘 '듣는 중')
+        PlaybackService.send(app, tape.title, tape.channel, true)
+    }
 
     // ------------------------------------------------------------------ 검색
 
@@ -163,6 +209,7 @@ class TapeController private constructor(private val app: Context) {
         // Rust 판단 엔진이 시키는 말("틀어줘·재생해줘")을 떼고 검색어만 남긴다
         val refined = Smart.refine(text)
         lastQuery = refined
+        DebugLog.add("검색: $refined")
         state = state.copy(searching = true, message = null, results = emptyList(), listOpen = !autoPlayFirst)
         engine.search(refined)
     }
@@ -170,90 +217,11 @@ class TapeController private constructor(private val app: Context) {
     private fun onSearchResults(list: List<Tape>) {
         // 후보를 Rust 엔진이 점수 매겨 가장 알맞은 원곡을 맨 앞에 둔다
         val ordered = Smart.reorder(list, lastQuery)
+        ordered.forEach { known[it.id] = it }
         state = state.copy(searching = false, results = ordered)
-        if (autoPlayFirst && ordered.isNotEmpty()) {
-            playTape(ordered.first(), ordered)
-        } else if (ordered.isEmpty()) {
-            state = state.copy(message = "검색 결과가 없어요. 다른 말로 해 보세요", listOpen = true)
-        }
-    }
-
-    // ------------------------------------------------------------------ 재생
-
-    private fun playTape(tape: Tape, queue: List<Tape>) {
-        playQueue = if (queue.isEmpty()) listOf(tape) else queue
-        counterBase = 0
-        rawPosition = 0
-        val rack = Tapes.put(state.rack, tape)
-        store.save(rack)
-        store.rememberLast(tape.id)
-        state = state.copy(
-            tape = tape,
-            rack = rack,
-            playing = true,
-            loading = true,
-            positionMs = 0,
-            durationMs = 0,
-            listOpen = false,
-            message = null,
-        )
-        engine.play(tape)
-        host?.askNotificationPermission()
-        wantPlay = true
-        PlaybackService.send(app, tape.title, tape.channel, true)
-        servicePlaying = true
-    }
-
-    private fun mediaCommand(cmd: String) {
-        when (cmd) {
-            "play" -> {
-                val tape = state.tape
-                if (tape != null) {
-                    setWantPlay(true)
-                    if (engine.currentTapeId == null) playTape(tape, state.rack) else engine.resume()
-                } else {
-                    host?.askMic()
-                }
-            }
-            "pause" -> {
-                setWantPlay(false)
-                engine.pause()
-            }
-        }
-    }
-
-    private fun setWantPlay(v: Boolean) {
-        wantPlay = v
-        syncService()
-    }
-
-    /** 알림·잠금은 실제 영상 상태가 아니라 '듣고 싶은지'를 따른다 */
-    private fun syncService() {
-        if (servicePlaying == wantPlay) return
-        servicePlaying = wantPlay
-        state.tape?.let { PlaybackService.send(app, it.title, it.channel, wantPlay) }
-    }
-
-    private fun playNext() {
-        val current = state.tape ?: return
-        val next = Tapes.next(playQueue, current.id) ?: return
-        if (next.id == current.id) {
-            engine.restart()
-            return
-        }
-        playTape(next, playQueue)
-    }
-
-    private fun onPlayerUpdate(u: PlayUpdate) {
-        rawPosition = u.positionMs
-        state = state.copy(
-            playing = u.playing,
-            loading = !u.hasVideo && state.tape != null,
-            positionMs = (u.positionMs - counterBase).coerceAtLeast(0L),
-            durationMs = u.durationMs,
-        )
-        // 유튜브가 스스로 다시 틀었으면(예: 계속 시청 '예') 듣는 중으로 본다
-        if (u.playing && !wantPlay) wantPlay = true
-        syncService()
+        run(Brain.send(
+            "results", if (autoPlayFirst) "1" else "0", ordered.size.toString(),
+            ordered.firstOrNull()?.id ?: "", ordered.joinToString(",") { it.id },
+        ))
     }
 }

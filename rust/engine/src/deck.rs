@@ -1,0 +1,629 @@
+//! 데크 두뇌 — 재생에 관한 판단과 상태를 전부 여기서 정한다 (Kotlin 은 시키는 대로 할 뿐).
+//!
+//! 들어오는 것(사건) 한 줄: `이름\t값\t값…`
+//! 나가는 것(할 일) 여러 줄: `할일\t값` … 그리고 맨 끝에 늘 `STATE\t…` 한 줄.
+//!
+//! 판단하는 것:
+//!  · 듣고 싶은지(want) — 곡이 바뀌거나 광고·버퍼링으로 잠깐 멈칫해도 true 로 남아
+//!    알림·잠금(폰·와이파이 깨움)을 유지한다
+//!  · 곡 끝 신호가 진짜인지 — 광고 끝, 곡 끝에서 먼 자리, 막 튼 직후는 무시
+//!  · 다음 곡 — 재생 목록에서 다음 장(한 장뿐이면 처음부터 다시)
+//!  · 재생/일시정지/정지/되감기/빨리감기, 카운터(RESET 기준점)
+//!  · 상태 확인(폴링)을 켤지 끌지 — 화면을 떠나도 듣는 중이면 계속
+//!  · 15초가 지나도 영상이 안 잡히면 알림
+//!  · 전체 화면 켜고 끄기, 백그라운드로 보내기
+//!  · 끊김 기록(최근 120줄)
+
+use std::collections::VecDeque;
+use std::fmt::Write as _;
+
+const LOG_MAX: usize = 120;
+/// 곡 끝 신호를 받아 줄 '곡 끝 근처' (밀리초)
+const END_SLACK_MS: i64 = 5_000;
+/// 곡을 막 튼 직후에는 곡 끝 신호를 믿지 않는다
+const JUST_STARTED_MS: i64 = 5_000;
+/// 영상이 이만큼 안 잡히면 알린다
+const NO_VIDEO_MS: i64 = 15_000;
+
+#[derive(Debug, Default)]
+pub struct Deck {
+    queue: Vec<String>,
+    current: Option<String>,
+    /// 재생기에 실제로 실려 있는지 (랙에서 고르기만 한 것과 구분)
+    loaded: bool,
+    want: bool,
+    service_on: bool,
+    counter_base: i64,
+    pos: i64,
+    dur: i64,
+    playing: bool,
+    has_video: bool,
+    ad: bool,
+    loaded_at: i64,
+    last_error_at: i64,
+    polling: bool,
+    fullscreen: bool,
+    tz_offset_min: i64,
+    log: VecDeque<String>,
+}
+
+/// 할 일 모음
+#[derive(Default)]
+struct Out {
+    lines: Vec<String>,
+}
+
+impl Out {
+    fn push(&mut self, action: &str, arg: &str) {
+        if arg.is_empty() {
+            self.lines.push(action.to_string());
+        } else {
+            self.lines.push(format!("{action}\t{arg}"));
+        }
+    }
+}
+
+fn num(s: Option<&&str>) -> i64 {
+    s.and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0)
+}
+
+fn flag(s: Option<&&str>) -> bool {
+    matches!(s.map(|v| v.trim()), Some("1") | Some("true"))
+}
+
+fn ids(s: Option<&&str>) -> Vec<String> {
+    s.map(|v| {
+        v.split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+impl Deck {
+    pub fn new() -> Self {
+        Deck { tz_offset_min: 9 * 60, ..Default::default() }
+    }
+
+    /// 사건 하나를 받아 할 일을 돌려준다
+    pub fn handle(&mut self, line: &str) -> String {
+        let parts: Vec<&str> = line.split('\t').collect();
+        let name = parts.first().copied().unwrap_or("");
+        let now = num(parts.last());
+        let mut out = Out::default();
+        match name {
+            "init" => {
+                // init \t 시간대(분) \t 전체화면(0/1)
+                self.tz_offset_min = num(parts.get(1));
+                self.fullscreen = flag(parts.get(2));
+            }
+            // select \t id — 앱을 열었을 때 화면에 보일 마지막 테이프 (장착은 안 함)
+            "select" => {
+                if let Some(id) = parts.get(1) {
+                    if !id.trim().is_empty() {
+                        self.select(id.trim());
+                    }
+                }
+            }
+            // play \t id \t 목록(id,id) \t now — 사용자가 테이프를 골랐다
+            "play" => {
+                let id = parts.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
+                if !id.is_empty() {
+                    let mut queue = ids(parts.get(2));
+                    if queue.is_empty() {
+                        queue.push(id.clone());
+                    }
+                    self.queue = queue;
+                    self.load(&id, now, &mut out);
+                }
+            }
+            // toggle \t 랙(id,…) \t now — PLAY/PAUSE 건반
+            "toggle" => self.toggle(ids(parts.get(1)), now, &mut out),
+            // media \t play|pause \t 랙 \t now — 알림창·잠금화면
+            "media" => match parts.get(1).copied().unwrap_or("") {
+                "play" => {
+                    if self.playing {
+                        self.set_want(true, now, &mut out);
+                    } else {
+                        self.toggle(ids(parts.get(2)), now, &mut out);
+                    }
+                }
+                "pause" => {
+                    if self.loaded {
+                        self.set_want(false, now, &mut out);
+                        out.push("JS", "pause");
+                    }
+                }
+                _ => {}
+            },
+            "pause" => {
+                if self.loaded {
+                    self.set_want(false, now, &mut out);
+                    out.push("JS", "pause");
+                }
+            }
+            "resume" => {
+                if self.loaded {
+                    self.set_want(true, now, &mut out);
+                    out.push("JS", "play");
+                }
+            }
+            "stop" => {
+                if self.loaded {
+                    self.set_want(false, now, &mut out);
+                    out.push("JS", "pause");
+                    out.push("SEEKTO", "0");
+                    self.pos = 0;
+                    self.counter_base = 0;
+                    self.playing = false;
+                    self.note(now, "정지 (처음으로)");
+                }
+            }
+            "rew" => {
+                if self.loaded {
+                    out.push("SEEK", "-10");
+                }
+            }
+            "ff" => {
+                if self.loaded {
+                    out.push("SEEK", "10");
+                }
+            }
+            "reset" => self.counter_base = self.pos,
+            // poll \t 위치ms \t 길이ms \t 재생중 \t 영상있음 \t 광고 \t now
+            "poll" => self.poll(&parts, now, &mut out),
+            // ended \t now — 재생기가 '곡 끝'을 알렸다
+            "ended" => self.ended(now, &mut out),
+            // page \t now — 새 영상 페이지가 열리기 시작
+            "page" => {
+                self.loaded_at = now;
+                self.has_video = false;
+            }
+            "hidden" => {
+                if !self.want && !self.playing && self.polling {
+                    self.polling = false;
+                    out.push("POLL", "0");
+                }
+                self.note(now, "화면 떠남");
+            }
+            "shown" => {
+                if self.loaded && !self.polling {
+                    self.polling = true;
+                    out.push("POLL", "1");
+                }
+                self.note(now, "화면 보임");
+            }
+            "fullscreen" => {
+                self.fullscreen = !self.fullscreen;
+                out.push("FULLSCREEN", if self.fullscreen { "1" } else { "0" });
+                self.note(now, if self.fullscreen { "전체 화면 켬" } else { "전체 화면 끔" });
+            }
+            "background" => {
+                out.push("BACKGROUND", "");
+                self.note(now, if self.want { "백그라운드로 (노래 계속)" } else { "백그라운드로" });
+            }
+            // results \t 말로시킴(0/1) \t 개수 \t 첫id \t 목록 \t now
+            "results" => {
+                let auto = flag(parts.get(1));
+                let count = num(parts.get(2));
+                if count <= 0 {
+                    out.push("MSG", "검색 결과가 없어요. 다른 말로 해 보세요");
+                    out.push("RACK", "1");
+                } else if auto {
+                    let first = parts.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
+                    if !first.is_empty() {
+                        let mut queue = ids(parts.get(4));
+                        if queue.is_empty() {
+                            queue.push(first.clone());
+                        }
+                        self.queue = queue;
+                        self.load(&first, now, &mut out);
+                    }
+                }
+            }
+            // unload — 앱을 닫으며 재생기를 정리했다
+            "unload" => {
+                self.loaded = false;
+                self.playing = false;
+                self.has_video = false;
+                self.polling = false;
+                self.want = false;
+                self.service_on = false;
+                self.note(now, "재생기 정리");
+            }
+            // renderer — 재생기 렌더러가 죽었다
+            "renderer" => {
+                self.loaded = false;
+                self.playing = false;
+                self.has_video = false;
+                self.note(now, "재생기 렌더러 멈춤");
+                out.push("MSG", "재생기가 멈췄어요. PLAY 를 눌러 다시 틀어 주세요");
+            }
+            // log \t 글 \t now
+            "log" => {
+                let text = parts.get(1).copied().unwrap_or("");
+                self.note(now, text);
+            }
+            "logdump" => {
+                for l in &self.log {
+                    out.push("LOG", l);
+                }
+            }
+            _ => {}
+        }
+        self.finish(out)
+    }
+
+    fn finish(&self, mut out: Out) -> String {
+        let counter = (self.pos - self.counter_base).max(0);
+        out.push(
+            "STATE",
+            &format!(
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                counter,
+                self.dur,
+                self.playing as u8,
+                self.want as u8,
+                (self.loaded && !self.has_video) as u8,
+                self.fullscreen as u8,
+                self.current.as_deref().unwrap_or(""),
+                self.loaded as u8,
+            ),
+        );
+        out.lines.join("\n")
+    }
+
+    fn load(&mut self, id: &str, now: i64, out: &mut Out) {
+        self.current = Some(id.to_string());
+        self.loaded = true;
+        self.counter_base = 0;
+        self.pos = 0;
+        self.dur = 0;
+        self.playing = false;
+        self.has_video = false;
+        self.ad = false;
+        self.loaded_at = now;
+        out.push("LOAD", id);
+        self.note(now, &format!("테이프 장착 {id}"));
+        out.push("NOTIF", "");
+        self.set_want(true, now, out);
+        if !self.polling {
+            self.polling = true;
+            out.push("POLL", "1");
+        }
+    }
+
+    fn toggle(&mut self, rack: Vec<String>, now: i64, out: &mut Out) {
+        match self.current.clone() {
+            None => {
+                // 꽂힌 테이프가 없으면 말로 찾게 한다
+                if let Some(first) = rack.first().cloned() {
+                    self.queue = rack;
+                    self.load(&first, now, out);
+                } else {
+                    out.push("MIC", "");
+                }
+            }
+            Some(id) if !self.loaded => {
+                // 랙에서 고르기만 한 테이프 — 여기서 장착
+                self.queue = if rack.is_empty() { vec![id.clone()] } else { rack };
+                self.load(&id, now, out);
+            }
+            Some(_) => {
+                if self.playing {
+                    self.set_want(false, now, out);
+                    out.push("JS", "pause");
+                } else {
+                    self.set_want(true, now, out);
+                    out.push("JS", "play");
+                }
+            }
+        }
+    }
+
+    /// 화면이 보여 줄 테이프만 바꾼다(장착하지 않음) — 앱을 처음 열었을 때 마지막 테이프
+    pub fn select(&mut self, id: &str) {
+        if !self.loaded {
+            self.current = Some(id.to_string());
+        }
+    }
+
+    fn set_want(&mut self, v: bool, now: i64, out: &mut Out) {
+        if self.want != v {
+            self.note(now, if v { "듣는 중으로" } else { "듣기 멈춤 (사용자)" });
+        }
+        self.want = v;
+        self.sync_service(out);
+    }
+
+    /// 알림·잠금은 영상의 순간 상태가 아니라 '듣고 싶은지'를 따른다
+    fn sync_service(&mut self, out: &mut Out) {
+        if self.current.is_none() || self.service_on == self.want {
+            return;
+        }
+        self.service_on = self.want;
+        out.push("SERVICE", if self.want { "1" } else { "0" });
+    }
+
+    fn poll(&mut self, p: &[&str], now: i64, out: &mut Out) {
+        let pos = num(p.get(1));
+        let dur = num(p.get(2));
+        let playing = flag(p.get(3));
+        let has_video = flag(p.get(4));
+        let ad = flag(p.get(5));
+        if has_video && playing != self.playing {
+            let msg = if playing {
+                format!("재생 중 ({}초)", pos / 1000)
+            } else {
+                format!("멈춤 감지 ({}초, 광고={})", pos / 1000, ad as u8)
+            };
+            self.note(now, &msg);
+        }
+        if ad != self.ad && has_video {
+            self.note(now, if ad { "광고 시작" } else { "광고 끝" });
+        }
+        self.pos = pos;
+        self.dur = dur;
+        self.playing = playing;
+        self.has_video = has_video;
+        self.ad = ad;
+        // 유튜브가 스스로 다시 틀었으면(예: 계속 시청 '예') 듣는 중으로 본다
+        if playing && !self.want && self.loaded {
+            self.want = true;
+            self.note(now, "다시 듣는 중 (재생기가 스스로 재생)");
+        }
+        self.sync_service(out);
+        if self.loaded && !has_video && now - self.loaded_at > NO_VIDEO_MS && now - self.last_error_at > NO_VIDEO_MS {
+            self.last_error_at = now;
+            self.note(now, "15초째 영상이 안 잡힘");
+            out.push("MSG", "유튜브 재생을 시작하지 못했어요");
+        }
+    }
+
+    /// 곡 끝 신호가 진짜인지 판단하고, 진짜면 다음 곡으로
+    fn ended(&mut self, now: i64, out: &mut Out) {
+        let near_end = self.dur <= 0 || self.pos >= self.dur - END_SLACK_MS;
+        let just_started = now - self.loaded_at < JUST_STARTED_MS;
+        if !self.loaded || self.ad || !near_end || just_started {
+            let msg = format!(
+                "곡 끝 신호 무시 (광고={} 위치={}/{}초 막튼직후={})",
+                self.ad as u8,
+                self.pos / 1000,
+                self.dur / 1000,
+                just_started as u8
+            );
+            self.note(now, &msg);
+            return;
+        }
+        let current = match self.current.clone() {
+            Some(c) => c,
+            None => return,
+        };
+        match next_in(&self.queue, &current) {
+            Some(next) if next == current => {
+                self.note(now, "한 장뿐 — 처음부터 다시");
+                out.push("SEEKTO", "0");
+                out.push("JS", "play");
+                self.pos = 0;
+                self.counter_base = 0;
+            }
+            Some(next) => {
+                self.note(now, "다음 곡으로");
+                self.load(&next, now, out);
+            }
+            None => {
+                self.note(now, "다음 곡 없음 — 멈춤");
+                self.set_want(false, now, out);
+            }
+        }
+    }
+
+    fn note(&mut self, now: i64, text: &str) {
+        let line = format!("{}  {}", clock(now, self.tz_offset_min), text.chars().take(160).collect::<String>());
+        self.log.push_back(line);
+        while self.log.len() > LOG_MAX {
+            self.log.pop_front();
+        }
+    }
+}
+
+/// 재생 목록에서 다음 장 — 한 장뿐이면 그 장, 목록에 없으면 첫 장
+pub fn next_in(queue: &[String], current: &str) -> Option<String> {
+    if queue.is_empty() {
+        return None;
+    }
+    if queue.len() == 1 {
+        return Some(queue[0].clone());
+    }
+    match queue.iter().position(|x| x == current) {
+        Some(i) => Some(queue[(i + 1) % queue.len()].clone()),
+        None => Some(queue[0].clone()),
+    }
+}
+
+/// 시:분:초.밀리초 (now 는 1970년부터 밀리초, 시간대는 분)
+fn clock(now: i64, tz_min: i64) -> String {
+    if now <= 0 {
+        return "--:--:--".to_string();
+    }
+    let local = now + tz_min * 60_000;
+    let ms = local.rem_euclid(1000);
+    let secs = local.div_euclid(1000).rem_euclid(86_400);
+    let mut s = String::new();
+    let _ = write!(s, "{:02}:{:02}:{:02}.{:03}", secs / 3600, (secs / 60) % 60, secs % 60, ms);
+    s
+}
+
+/// 카운터 글자 MM:SS (99:59 에서 멈춤)
+pub fn counter_text(ms: i64) -> String {
+    let total = (ms.max(0) / 1000).min(99 * 60 + 59);
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn actions(out: &str) -> Vec<String> {
+        out.lines().filter(|l| !l.starts_with("STATE")).map(|s| s.to_string()).collect()
+    }
+
+    fn state(out: &str) -> Vec<String> {
+        out.lines().find(|l| l.starts_with("STATE")).unwrap().split('\t').map(|s| s.to_string()).collect()
+    }
+
+    const T0: i64 = 1_765_350_000_000;
+
+    #[test]
+    fn play_loads_and_keeps_awake() {
+        let mut d = Deck::new();
+        let out = d.handle(&format!("play\tAAA\tAAA,BBB\t{T0}"));
+        let a = actions(&out);
+        assert!(a.contains(&"LOAD\tAAA".to_string()));
+        assert!(a.contains(&"SERVICE\t1".to_string()));
+        assert!(a.contains(&"POLL\t1".to_string()));
+        assert_eq!(state(&out)[7], "AAA");
+    }
+
+    #[test]
+    fn brief_pause_does_not_release_lock() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        d.handle(&format!("poll\t5000\t200000\t1\t1\t0\t{}", T0 + 6000));
+        // 버퍼링·광고로 잠깐 멈칫
+        let out = d.handle(&format!("poll\t5000\t200000\t0\t1\t0\t{}", T0 + 7000));
+        assert!(!actions(&out).iter().any(|l| l == "SERVICE\t0"), "잠금이 풀리면 안 된다");
+        assert_eq!(state(&out)[4], "1"); // want
+    }
+
+    #[test]
+    fn user_pause_releases_lock() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        d.handle(&format!("poll\t5000\t200000\t1\t1\t0\t{}", T0 + 6000));
+        let out = d.handle(&format!("toggle\t\t{}", T0 + 7000));
+        let a = actions(&out);
+        assert!(a.contains(&"JS\tpause".to_string()));
+        assert!(a.contains(&"SERVICE\t0".to_string()));
+    }
+
+    #[test]
+    fn ad_end_is_not_song_end() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA,BBB\t{T0}"));
+        d.handle(&format!("poll\t60000\t200000\t1\t1\t1\t{}", T0 + 60_000));
+        let out = d.handle(&format!("ended\t{}", T0 + 61_000));
+        assert!(!actions(&out).iter().any(|l| l.starts_with("LOAD")));
+    }
+
+    #[test]
+    fn mid_song_end_signal_is_ignored() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA,BBB\t{T0}"));
+        d.handle(&format!("poll\t60000\t200000\t1\t1\t0\t{}", T0 + 60_000));
+        let out = d.handle(&format!("ended\t{}", T0 + 61_000));
+        assert!(!actions(&out).iter().any(|l| l.starts_with("LOAD")));
+    }
+
+    #[test]
+    fn real_end_goes_next() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA,BBB\t{T0}"));
+        d.handle(&format!("poll\t198000\t200000\t1\t1\t0\t{}", T0 + 200_000));
+        let out = d.handle(&format!("ended\t{}", T0 + 201_000));
+        assert!(actions(&out).contains(&"LOAD\tBBB".to_string()));
+        assert!(!actions(&out).iter().any(|l| l == "SERVICE\t0"), "다음 곡으로 넘어갈 때 잠금 유지");
+    }
+
+    #[test]
+    fn single_tape_restarts() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        d.handle(&format!("poll\t199000\t200000\t1\t1\t0\t{}", T0 + 200_000));
+        let out = d.handle(&format!("ended\t{}", T0 + 201_000));
+        let a = actions(&out);
+        assert!(a.contains(&"SEEKTO\t0".to_string()));
+        assert!(a.contains(&"JS\tplay".to_string()));
+    }
+
+    #[test]
+    fn just_started_end_is_ignored() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA,BBB\t{T0}"));
+        let out = d.handle(&format!("ended\t{}", T0 + 1000));
+        assert!(!actions(&out).iter().any(|l| l.starts_with("LOAD")));
+    }
+
+    #[test]
+    fn hidden_keeps_polling_while_listening() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        let out = d.handle(&format!("hidden\t{}", T0 + 1000));
+        assert!(!actions(&out).iter().any(|l| l == "POLL\t0"));
+        d.handle(&format!("toggle\t\t{}", T0 + 2000)); // 아직 playing=false 라 재생 쪽으로
+        d.handle(&format!("pause\t{}", T0 + 3000));
+        let out = d.handle(&format!("hidden\t{}", T0 + 4000));
+        assert!(actions(&out).iter().any(|l| l == "POLL\t0"));
+    }
+
+    #[test]
+    fn counter_reset_and_stop() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        d.handle(&format!("poll\t84000\t200000\t1\t1\t0\t{}", T0 + 90_000));
+        d.handle(&format!("reset\t{}", T0 + 90_100));
+        let out = d.handle(&format!("poll\t86000\t200000\t1\t1\t0\t{}", T0 + 92_000));
+        assert_eq!(state(&out)[1], "2000");
+        let out = d.handle(&format!("stop\t{}", T0 + 93_000));
+        assert_eq!(state(&out)[1], "0");
+        assert!(actions(&out).contains(&"SEEKTO\t0".to_string()));
+    }
+
+    #[test]
+    fn toggle_without_tape_asks_mic() {
+        let mut d = Deck::new();
+        let out = d.handle(&format!("toggle\t\t{T0}"));
+        assert!(actions(&out).contains(&"MIC".to_string()));
+    }
+
+    #[test]
+    fn toggle_with_selected_tape_loads_it() {
+        let mut d = Deck::new();
+        d.select("CCC");
+        let out = d.handle(&format!("toggle\tCCC,DDD\t{T0}"));
+        assert!(actions(&out).contains(&"LOAD\tCCC".to_string()));
+    }
+
+    #[test]
+    fn no_video_warns_once_per_15s() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        let out = d.handle(&format!("poll\t0\t0\t0\t0\t0\t{}", T0 + 16_000));
+        assert!(actions(&out).iter().any(|l| l.starts_with("MSG")));
+        let out = d.handle(&format!("poll\t0\t0\t0\t0\t0\t{}", T0 + 17_000));
+        assert!(!actions(&out).iter().any(|l| l.starts_with("MSG")));
+    }
+
+    #[test]
+    fn fullscreen_toggles_and_log_dumps() {
+        let mut d = Deck::new();
+        let out = d.handle(&format!("fullscreen\t{T0}"));
+        assert!(actions(&out).contains(&"FULLSCREEN\t1".to_string()));
+        d.handle(&format!("log\t페이지 시작\t{T0}"));
+        let out = d.handle("logdump\t0");
+        assert!(out.contains("페이지 시작"));
+    }
+
+    #[test]
+    fn clock_is_korea_time() {
+        // 2025-12-10 07:00:00 UTC → 16:00:00 KST
+        assert_eq!(clock(1_765_350_000_000, 9 * 60), "16:00:00.000");
+    }
+
+    #[test]
+    fn counter_text_caps() {
+        assert_eq!(counter_text(84_000), "01:24");
+        assert_eq!(counter_text(999_999_999), "99:59");
+    }
+}

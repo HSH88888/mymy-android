@@ -11,7 +11,10 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -45,6 +48,8 @@ class PlayerEngine(private val context: Context) {
     var onResults: ((List<Tape>) -> Unit)? = null
     var onEnded: (() -> Unit)? = null
     var onError: ((String) -> Unit)? = null
+    var onPageStarted: (() -> Unit)? = null
+    var onRendererGone: (() -> Unit)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var polling = false
@@ -88,7 +93,35 @@ class PlayerEngine(private val context: Context) {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.addJavascriptInterface(Bridge(), "MyTape")
         web.setWebChromeClient(WebChromeClient())
+        // 유튜브 스크립트보다 먼저: 화면 가림·전체 화면·화면 방향을 우리가 정한다 (폴드를 펼쳐도 안 끊기게)
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    web, asset("js/early.js"), setOf("https://m.youtube.com", "https://www.youtube.com"),
+                )
+            } else {
+                DebugLog.add("이 폰 웹뷰는 먼저 심기를 못 함 — 페이지 끝에 심음")
+            }
+        } catch (e: Exception) {
+            DebugLog.add("먼저 심기 실패: " + e.message)
+        }
         return web
+    }
+
+    private fun asset(path: String): String =
+        context.assets.open(path).bufferedReader().use { it.readText() }
+
+    /** 렌더러가 죽어도 앱이 꺼지지 않게 하고 기록을 남긴다 */
+    private fun rendererGone(which: String, detail: RenderProcessGoneDetail?): Boolean {
+        DebugLog.add("$which 렌더러 멈춤 (crash=${detail?.didCrash()})")
+        if (which == "재생기") {
+            playerWeb = null
+            currentId = null
+            onRendererGone?.invoke()
+        } else {
+            searchWeb = null
+        }
+        return true
     }
 
     fun createPlayerWeb(): WebView {
@@ -96,7 +129,9 @@ class PlayerEngine(private val context: Context) {
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                DebugLog.add("페이지 시작 " + (url ?: "").take(70))
                 if (url?.contains("/watch") == true) {
+                    onPageStarted?.invoke()
                     loadedAt = System.currentTimeMillis()
                     lastUpdate = PlayUpdate(playing = autoplay, hasVideo = false)
                     onUpdate?.invoke(lastUpdate)
@@ -106,6 +141,8 @@ class PlayerEngine(private val context: Context) {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url?.contains("/watch") != true) return
+                DebugLog.add("페이지 다 뜸")
+                injectAsset(view, "js/early.js", null)
                 injectAsset(view, "js/player.js") {
                     if (autoplay) view?.evaluateJavascript("window.__mt&&__mt('play');", null)
                 }
@@ -119,8 +156,14 @@ class PlayerEngine(private val context: Context) {
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true) onError?.invoke("인터넷에서 유튜브를 열지 못했어요")
+                if (request?.isForMainFrame == true) {
+                    DebugLog.add("유튜브 못 엶: " + error?.description)
+                    onError?.invoke("인터넷에서 유튜브를 열지 못했어요")
+                }
             }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean =
+                rendererGone("재생기", detail)
         }
         return web
     }
@@ -144,6 +187,9 @@ class PlayerEngine(private val context: Context) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) onError?.invoke("검색을 하지 못했어요 (인터넷 확인)")
             }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean =
+                rendererGone("검색", detail)
         }
         return web
     }
@@ -172,33 +218,14 @@ class PlayerEngine(private val context: Context) {
         startPolling()
     }
 
-    fun toggle() {
-        if (currentId == null) return
-        if (lastUpdate.playing) cmd("pause") else cmd("play")
-        lastUpdate = lastUpdate.copy(playing = !lastUpdate.playing)
-        onUpdate?.invoke(lastUpdate)
-    }
-
+    // 판단은 Rust 데크 두뇌가 한다 — 여기는 재생기에 그대로 전할 뿐
     fun pause() = cmd("pause")
 
     fun resume() = cmd("play")
 
     fun seekBy(seconds: Int) = cmd("seek", seconds.toString())
 
-    /** 처음으로 되감고 다시 튼다 (한 곡짜리 테이프가 끝났을 때) */
-    fun restart() {
-        cmd("seekTo", "0")
-        cmd("play")
-        lastUpdate = lastUpdate.copy(playing = true, positionMs = 0L)
-        onUpdate?.invoke(lastUpdate)
-    }
-
-    fun stop() {
-        cmd("pause")
-        cmd("seekTo", "0")
-        lastUpdate = lastUpdate.copy(playing = false, positionMs = 0L)
-        onUpdate?.invoke(lastUpdate)
-    }
+    fun seekTo(seconds: Int) = cmd("seekTo", seconds.toString())
 
     private fun cmd(name: String, arg: String? = null) {
         val js = if (arg == null) "window.__mt&&__mt('$name');" else "window.__mt&&__mt('$name',$arg);"
@@ -231,13 +258,6 @@ class PlayerEngine(private val context: Context) {
             if (!polling) return
             playerWeb?.evaluateJavascript("(window.__mtState?window.__mtState():'')") { raw ->
                 parseState(raw)
-            }
-            // 15초가 지나도 영상이 안 잡히면 알린다
-            if (currentId != null && !lastUpdate.hasVideo &&
-                System.currentTimeMillis() - loadedAt > 15000
-            ) {
-                onError?.invoke("유튜브 재생을 시작하지 못했어요")
-                loadedAt = System.currentTimeMillis()
             }
             handler.postDelayed(this, 500)
         }
@@ -323,12 +343,11 @@ class PlayerEngine(private val context: Context) {
         fun onSearch(json: String?) = handler.post { parseResults(json) }
 
         @JavascriptInterface
-        fun onEnded() = handler.post {
-            // 광고가 끝난 것을 곡 끝으로 착각하지 않게 — 곡 끝 근처일 때만, 곡을 막 튼 직후는 무시
-            val u = lastUpdate
-            val nearEnd = u.durationMs <= 0 || u.positionMs >= u.durationMs - 5000
-            val justStarted = System.currentTimeMillis() - loadedAt < 5000
-            if (!u.ad && nearEnd && !justStarted) onEnded?.invoke()
+        fun onEnded() = handler.post { onEnded?.invoke() }
+
+        @JavascriptInterface
+        fun log(message: String?) {
+            DebugLog.add(message ?: "")
         }
 
         @JavascriptInterface

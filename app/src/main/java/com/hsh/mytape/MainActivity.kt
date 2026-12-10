@@ -2,6 +2,7 @@ package com.hsh.mytape
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +12,9 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity(), TapeController.Host {
         super.onCreate(savedInstanceState)
         tapes = TapeController.get(this)
         tapes.attach(this)
+        DebugLog.add("화면 만들어짐 (${resources.configuration.screenWidthDp}dp)")
 
         voice = VoiceSearch(
             activity = this,
@@ -100,6 +105,30 @@ class MainActivity : ComponentActivity(), TapeController.Host {
                 tapes.showMessage("이 폰에는 음성 인식기가 없어요. 글로 검색해 주세요")
             }
         }
+    }
+
+    /** 홈 화면으로 — 노래는 계속 (재생기는 앱 전체에 있다) */
+    override fun goBackground() {
+        moveTaskToBack(true)
+    }
+
+    /** 상태바·내비게이션 바 숨기기/보이기 (가장자리를 밀면 잠깐 보인다) */
+    override fun applyFullScreen(on: Boolean) {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        if (on) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        DebugLog.add(
+            "화면 바뀜 ${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp " +
+                (if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) "가로" else "세로"),
+        )
     }
 
     override fun askNotificationPermission() {

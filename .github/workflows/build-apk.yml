@@ -23,6 +23,21 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Rust 판단 엔진 (시험 + 폰용 .so)
+        run: |
+          rustup target add aarch64-linux-android
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" HOST_LINKER=cc
+          echo "NDK: $ANDROID_NDK_HOME"
+          (cd rust && cargo test --offline 2>&1 | tee ../rust-test.log) || {
+            grep -E "panicked|FAILED|error" rust-test.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+          sh rust/build.sh 2>&1 | tee rust-build.log || {
+            grep -E "error|warning: unused" rust-build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+
       - name: Build release APK
         run: |
           chmod +x gradlew

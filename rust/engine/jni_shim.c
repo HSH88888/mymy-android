@@ -51,3 +51,20 @@ Java_com_hsh_mytape_NativeEngine_version(JNIEnv *env, jclass cls) {
     (void) cls;
     return (jint) mytape_version();
 }
+
+/* 데크 두뇌: 사건 한 줄 → 할 일 여러 줄 */
+JNIEXPORT jstring JNICALL
+Java_com_hsh_mytape_NativeEngine_deck(JNIEnv *env, jclass cls, jstring line) {
+    (void) cls;
+    if (line == NULL) return (*env)->NewStringUTF(env, "");
+    jsize n = (*env)->GetStringLength(env, line);
+    const jchar *in = (*env)->GetStringChars(env, line, NULL);
+    if (in == NULL) return (*env)->NewStringUTF(env, "");
+    int32_t out_len = 0;
+    uint16_t *out = mytape_deck16((const uint16_t *) in, (int32_t) n, &out_len);
+    (*env)->ReleaseStringChars(env, line, in);
+    if (out == NULL) return (*env)->NewStringUTF(env, "");
+    jstring result = (*env)->NewString(env, (const jchar *) out, (jsize) out_len);
+    mytape_free16(out, out_len);
+    return result;
+}

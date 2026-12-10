@@ -74,6 +74,11 @@ data class UiState(
     val rack: List<Tape> = emptyList(),
     val listOpen: Boolean = false,
     val message: String? = null,
+    /** 상태바·내비게이션 바를 숨긴 전체 화면인지 */
+    val fullScreen: Boolean = false,
+    /** 끊김 기록 창이 열렸는지 (MADE IN HSH·카운터를 길게 누르면) */
+    val logOpen: Boolean = false,
+    val logLines: List<String> = emptyList(),
 )
 
 /** 화면의 버튼들이 하는 일 (미리보기에서는 비워 둔다) */
@@ -89,6 +94,10 @@ data class TapeActions(
     val onStop: () -> Unit = {},
     val onReset: () -> Unit = {},
     val onToggleList: () -> Unit = {},
+    val onBackground: () -> Unit = {},
+    val onFullScreen: () -> Unit = {},
+    val onShowLog: () -> Unit = {},
+    val onHideLog: () -> Unit = {},
 )
 
 /*

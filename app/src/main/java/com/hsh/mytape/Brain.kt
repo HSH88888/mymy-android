@@ -1,0 +1,60 @@
+package com.hsh.mytape
+
+/**
+ * Rust 데크 두뇌(libmytape.so 의 deck)와 이야기하는 곳.
+ *
+ * 사건 한 줄(`이름\t값…\t지금ms`)을 보내면 할 일 여러 줄(`할일\t값`)과 마지막 `STATE` 한 줄이 온다.
+ * 재생에 관한 판단(듣는 중인지·곡 끝이 진짜인지·다음 곡·카운터·잠금·폴링·전체 화면)은 전부 Rust 가 한다.
+ */
+object Brain {
+
+    /** Rust 가 알려 준 지금 상태 */
+    data class State(
+        val counterMs: Long = 0,
+        val durationMs: Long = 0,
+        val playing: Boolean = false,
+        val want: Boolean = false,
+        val loading: Boolean = false,
+        val fullScreen: Boolean = false,
+        val currentId: String = "",
+        val loaded: Boolean = false,
+    )
+
+    @Volatile
+    var last = State()
+        private set
+
+    /** 사건을 보내고 (할일, 값) 목록을 받는다. .so 가 없으면 빈 목록 */
+    fun send(name: String, vararg args: String): List<Pair<String, String>> {
+        if (!NativeEngine.available) return emptyList()
+        val line = buildString {
+            append(name)
+            for (a in args) append('\t').append(a.replace('\t', ' ').replace('\n', ' '))
+            append('\t').append(System.currentTimeMillis())
+        }
+        val reply = try {
+            NativeEngine.deck(line)
+        } catch (t: Throwable) {
+            return emptyList()
+        }
+        val out = ArrayList<Pair<String, String>>()
+        for (raw in reply.split('\n')) {
+            if (raw.isEmpty()) continue
+            val tab = raw.indexOf('\t')
+            val action = if (tab < 0) raw else raw.substring(0, tab)
+            val value = if (tab < 0) "" else raw.substring(tab + 1)
+            if (action == "STATE") last = parseState(value) else out.add(action to value)
+        }
+        return out
+    }
+
+    private fun parseState(v: String): State {
+        val p = v.split('\t')
+        fun l(i: Int) = p.getOrNull(i)?.toLongOrNull() ?: 0L
+        fun b(i: Int) = p.getOrNull(i) == "1"
+        return State(
+            counterMs = l(0), durationMs = l(1), playing = b(2), want = b(3),
+            loading = b(4), fullScreen = b(5), currentId = p.getOrNull(6) ?: "", loaded = b(7),
+        )
+    }
+}

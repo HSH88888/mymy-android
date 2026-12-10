@@ -30,6 +30,9 @@ object NativeEngine {
     external fun pick(packed: String, query: String?): Int
 
     external fun version(): Int
+
+    /** 데크 두뇌 — 사건 한 줄을 넘기고 할 일 여러 줄을 받는다 */
+    external fun deck(line: String): String
 }
 
 /**

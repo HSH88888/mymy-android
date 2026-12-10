@@ -25,6 +25,8 @@
   var lastContentT = 0;    // 광고가 아닐 때의 곡 위치 — 새로고침해도 이어 듣게
   var resumeDone = false;
 
+  function log(s) { try { if (window.MyTape && MyTape.log) MyTape.log(s); } catch (e) {} }
+
   function videoId() {
     return (location.search.match(/[?&]v=([\w-]{6,20})/) || [])[1] || '';
   }
@@ -92,6 +94,7 @@
       if (id && reloadedFor !== id) {
         reloadedFor = id; adSince = 0;
         try { sessionStorage.setItem('__mtResume', JSON.stringify({ id: id, t: lastContentT, at: Date.now() })); } catch (e) {}
+        log('광고가 30초 넘게 남아 새로고침 (' + Math.round(lastContentT) + '초에서 이어 틀기)');
         try { location.reload(); } catch (e) {}
       }
     }
@@ -137,7 +140,7 @@
         if (YES_RE.test(t)) { pick = btns[j]; break; }
       }
       if (!pick && btns.length) pick = btns[btns.length - 1];
-      if (pick) { try { pick.click(); } catch (e) {} return true; }
+      if (pick) { log('계속 시청 창 → 예'); try { pick.click(); } catch (e) {} return true; }
     }
     return false;
   }
@@ -157,8 +160,16 @@
     if (!readySent && !v.paused) { readySent = true; }
     if (!v.__mtEndedHook) {
       v.__mtEndedHook = true;
+      ['pause', 'play', 'waiting', 'stalled', 'emptied', 'error', 'loadstart'].forEach(function (type) {
+        v.addEventListener(type, function () {
+          var msg = '영상 ' + type + ' t=' + Math.round(v.currentTime || 0) + ' ad=' + (adShowing() ? 1 : 0);
+          if (type === 'error' && v.error) msg += ' code=' + v.error.code;
+          log(msg);
+        });
+      });
       v.addEventListener('ended', function () {
-        if (!realEnd(v)) return;
+        if (!realEnd(v)) { log('ended 무시 (광고 또는 곡 끝이 아님)'); return; }
+        log('곡 끝');
         try { if (window.MyTape && MyTape.onEnded) MyTape.onEnded(); } catch (e) {}
       });
     }

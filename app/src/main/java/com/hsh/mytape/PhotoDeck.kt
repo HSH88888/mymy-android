@@ -42,6 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -99,7 +104,7 @@ private class Band(val top: Float, val bottom: Float) {
 }
 
 private val FULL = Band(0f, PHOTO_H)
-private val SEARCH = Band(128f, 268f)
+private val SEARCH = Band(24f, 268f)   // 맨 위 BACKGROUND·FULL SCREEN 건반 포함
 private val DECK = Band(290f, 1142f)
 private val KEYS = Band(1168f, 1482f)
 
@@ -113,6 +118,10 @@ private val SEARCH_ICON = Spot(78f, 150f, 82f, 90f)
 private val CLEAR_X = Spot(732f, 168f, 50f, 56f)
 private val MIC = Spot(782f, 146f, 76f, 98f)
 private val RESET = Spot(672f, 1040f, 58f, 52f)
+private val KEY_BG = Spot(64f, 38f, 246f, 76f)
+private val KEY_FS = Spot(378f, 38f, 246f, 76f)
+private val MADE_IN = Spot(736f, 1566f, 170f, 56f)
+private val COUNTER_WINDOW = Spot(340f, 1032f, 255f, 72f)
 private val LED = Offset(135f, 1066f)
 private val COUNTER_CELLS = listOf(349f to 397f, 404f to 452f, 483f to 532f, 537f to 586f)
 private const val COUNTER_TOP = 1040f
@@ -236,6 +245,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                 BottomRack(state, actions, peek)
             }
         }
+        LogOverlay(state, actions)
     }
 }
 
@@ -451,6 +461,15 @@ private fun PhotoBand(
             PressKey(Modifier.at(RESET), radiusUnits = 6f, pxPerUnit = pxPerUnit) { actions.onReset() }
         }
 
+        // 맨 위 건반 2개 — [LED] [기호] [글자]
+        TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.playing, pxPerUnit, { units(it) }) { actions.onBackground() }
+        TopKey(Modifier.at(KEY_FS), inBand(KEY_FS), 1, "FULL SCREEN", state.fullScreen, pxPerUnit, { units(it) }) { actions.onFullScreen() }
+
+        // MADE IN HSH · 카운터 창을 길게 누르면 끊김 기록
+        listOf(MADE_IN, COUNTER_WINDOW).filter { inBand(it) }.forEach { spot ->
+            Box(Modifier.at(spot).pointerInput(Unit) { detectTapGestures(onLongPress = { actions.onShowLog() }) })
+        }
+
         // 버튼 5개
         KEY_SPOTS.filter { inBand(it.key) }.forEach { k ->
             val source = remember { MutableInteractionSource() }
@@ -512,6 +531,128 @@ private fun PhotoBand(
                         }
                     },
             )
+        }
+    }
+}
+
+/** 맨 위 작은 건반 — 왼쪽 LED, 기호, 글자. 켜지면 셋 다 주황 */
+@Composable
+private fun TopKey(
+    modifier: Modifier,
+    show: Boolean,
+    kind: Int,
+    label: String,
+    lit: Boolean,
+    pxPerUnit: Float,
+    units: (Float) -> androidx.compose.ui.unit.TextUnit,
+    onTap: () -> Unit,
+) {
+    if (!show) return
+    val density = LocalDensity.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Box(
+        modifier
+            .graphicsLayer { translationY = if (pressed) 3f * pxPerUnit else 0f }
+            .drawBehind {
+                if (pressed) drawRoundRect(Color.Black.copy(alpha = 0.30f), cornerRadius = CornerRadius(10f * pxPerUnit))
+            }
+            .clickable(interactionSource = source, indication = null) { onTap() },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = pxPerUnit
+            val cy = size.height / 2f
+            // LED
+            val led = Offset(26f * s, cy)
+            if (lit) {
+                drawCircle(
+                    Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.55f), Color.Transparent), center = led, radius = 20f * s),
+                    radius = 20f * s, center = led,
+                )
+            }
+            drawRoundRect(Color(0xFF0A0A0A), topLeft = Offset(led.x - 8f * s, led.y - 8f * s), size = Size(16f * s, 16f * s), cornerRadius = CornerRadius(3f * s))
+            drawRoundRect(
+                if (lit) Color(0xFFFFAA46) else Color(0xFF46281A),
+                topLeft = Offset(led.x - 6f * s, led.y - 6f * s), size = Size(12f * s, 12f * s), cornerRadius = CornerRadius(2f * s),
+            )
+            if (lit) {
+                drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3f * s, led.y - 4f * s), size = Size(5f * s, 3f * s), cornerRadius = CornerRadius(1f * s))
+            }
+            // 기호
+            val col = if (lit) Palette.amber else Color(0xFFCDC8BE)
+            val cx = 64f * s
+            if (kind == 0) {
+                val p = Path().apply {
+                    moveTo(cx - 11f * s, cy - 10f * s); lineTo(cx + 11f * s, cy - 10f * s); lineTo(cx, cy + 3.5f * s); close()
+                }
+                drawPath(p, col)
+                drawRect(col, topLeft = Offset(cx - 12f * s, cy + 7f * s), size = Size(24f * s, 3.5f * s))
+            } else {
+                val a = 12f * s
+                val b = 9.5f * s
+                val l = 7f * s
+                val w = 3f * s
+                for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+                    val x = cx + sx * a
+                    val y = cy + sy * b
+                    drawLine(col, Offset(x, y), Offset(x - sx * l, y), w)
+                    drawLine(col, Offset(x, y), Offset(x, y - sy * l), w)
+                }
+            }
+        }
+        Text(
+            label,
+            color = if (lit) Color(0xFFE1AA5F) else Color(0xFFBEB8AE),
+            fontSize = units(17f),
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = with(density) { (88f * pxPerUnit).toDp() }),
+        )
+    }
+}
+
+/** 끊김 기록 창 — 최근 기록을 그대로 보여 준다 (화면을 찍어 보내면 원인을 찾을 수 있다) */
+@Composable
+private fun LogOverlay(state: UiState, actions: TapeActions) {
+    if (!state.logOpen) return
+    BackHandler { actions.onHideLog() }
+    val scroll = rememberScrollState()
+    LaunchedEffect(state.logLines.size) { scroll.scrollTo(scroll.maxValue) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xF00B0B0C))
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("끊김 기록 · 최근 ${state.logLines.size}줄", color = Palette.amber, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(
+                "닫기",
+                color = Palette.text,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF2A2B2F))
+                    .clickable { actions.onHideLog() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("끊겼을 때 이 화면을 찍어 보내 주세요", color = Palette.textFaint, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+            if (state.logLines.isEmpty()) {
+                Text("아직 기록이 없어요", color = Palette.textDim, fontSize = 12.sp)
+            }
+            state.logLines.forEach { line ->
+                Text(
+                    line,
+                    color = if (line.contains("멈춤") || line.contains("무시") || line.contains("새로") || line.contains("렌더러") || line.contains("못"))
+                        Color(0xFFFFB866) else Color(0xFFD6D2C8),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 15.sp,
+                )
+            }
         }
     }
 }

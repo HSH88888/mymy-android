@@ -11,7 +11,8 @@ cd "$(dirname "$0")"
 ROOT=$(cd .. && pwd)
 
 SDK=${ANDROID_SDK_ROOT:-/workspace/toolchain/android-sdk}
-NDK_BIN="$SDK/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64"
+NDK=${ANDROID_NDK_HOME:-$SDK/ndk/27.2.12479018}
+NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 SYSROOT="$NDK_BIN/sysroot"
 API=26
 OUT="$ROOT/app/src/main/jniLibs/arm64-v8a"

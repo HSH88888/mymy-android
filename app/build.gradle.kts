@@ -12,8 +12,8 @@ android {
         applicationId = "com.hsh.mytape"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.1.3"
+        versionCode = 6
+        versionName = "1.2.0"
         resourceConfigurations += listOf("ko", "en")
         // 판단 엔진(.so)은 폰(arm64)에만 싣는다 — 다른 CPU 에서는 Kotlin 대신이 돈다
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -65,6 +65,8 @@ dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(bom)
     implementation("androidx.core:core-ktx:1.13.1")
+    // 유튜브 페이지가 뜨기 전에 스크립트를 심는다 (document start)
+    implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

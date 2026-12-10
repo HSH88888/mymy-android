@@ -8,5 +8,6 @@ int32_t mytape_pick16(const uint16_t *ptr, int32_t len);
 int32_t mytape_pick_query16(const uint16_t *ptr, int32_t len, const uint16_t *qptr, int32_t qlen);
 void mytape_free16(uint16_t *ptr, int32_t len);
 int32_t mytape_version(void);
+uint16_t *mytape_deck16(const uint16_t *ptr, int32_t len, int32_t *out_len);
 
 #endif

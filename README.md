@@ -25,6 +25,20 @@
 - 버튼: `REW`(−10초) · `PLAY` · `PAUSE` · `STOP`(처음으로) · `FF`(+10초), `RESET`(카운터만 0).
 - 상표권: SONY·WALKMAN·SAMSUNG·유튜브 로고를 쓰지 않는다.
 
+## 데크 두뇌 (Rust, `rust/engine/src/deck.rs`) — 1.2.0
+
+재생에 관한 **판단과 상태는 전부 Rust** 가 한다. Kotlin(`TapeController`)은 사건을 한 줄로 보내고
+(`poll`·`ended`·`toggle`·`play`·`stop`·`hidden`·`fullscreen` …) Rust 가 돌려준 할 일
+(`LOAD`·`JS play/pause`·`SEEK`·`SERVICE`·`POLL`·`MSG`·`FULLSCREEN`·`BACKGROUND` …)을 그대로 한다.
+
+- 듣고 싶은지(want): 곡 바뀜·광고·버퍼링에 잠깐 멈칫해도 유지 → 알림·잠금이 풀리지 않는다
+- 곡 끝 신호 판정(광고·곡 끝에서 먼 자리·막 튼 직후는 무시) → 다음 곡 / 한 장이면 처음부터
+- 카운터(RESET 기준점), 폴링 켜고 끄기, 15초 무영상 알림, 전체 화면, 끊김 기록(최근 120줄, 한국 시각)
+- JNI 는 `NativeEngine.deck(String): String` 하나. 시험 16개(`cargo test`).
+
+맨 위 건반: `BACKGROUND`(홈으로, 노래 계속 · 재생 중이면 LED) · `FULL SCREEN`(상태바·내비 바 숨김 · 켜지면 LED).
+`MADE IN HSH` 나 카운터 창을 길게 누르면 끊김 기록 창.
+
 ## 판단 엔진 (Rust, `rust/`)
 
 폰 안에서 두 가지를 판단한다 — 서버 없음, 외부 크레이트 없음, `.so` 335KB.
