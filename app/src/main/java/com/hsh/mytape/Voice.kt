@@ -108,8 +108,9 @@ class VoiceSearch(
                 }
                 fail(
                     when (error) {
+                        // 못 알아들음 — 글은 띄우지 않는다 (빨간 불이 꺼지는 것으로 충분)
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "다시 한 번 말해 주세요"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "마이크 권한이 필요해요"
                         SpeechRecognizer.ERROR_NETWORK,
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "인터넷에 연결되어 있지 않아요"
@@ -131,7 +132,7 @@ class VoiceSearch(
                     end()
                     onNothing()
                 } else {
-                    fail("다시 한 번 말해 주세요", "인식 결과가 비어 있음")
+                    fail("", "인식 결과가 비어 있음")
                 }
             }
 
@@ -189,7 +190,7 @@ class VoiceSearch(
     private fun fail(message: String, log: String) {
         end()
         DebugLog.add(log)
-        onError(message)
+        if (message.isNotBlank()) onError(message)
         onNothing()
     }
 

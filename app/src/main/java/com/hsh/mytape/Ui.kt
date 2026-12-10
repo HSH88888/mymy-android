@@ -100,6 +100,8 @@ data class TapeActions(
     val onStop: () -> Unit = {},
     val onReset: () -> Unit = {},
     val onToggleList: () -> Unit = {},
+    /** 안내 글 지우기 (4초 뒤 저절로) */
+    val onClearMessage: () -> Unit = {},
     /** 별 — 내 테이프에 꽂기/빼기 */
     val onStar: (Tape) -> Unit = {},
     val onBackground: () -> Unit = {},

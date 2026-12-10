@@ -215,6 +215,7 @@ class TapeController private constructor(private val app: Context) {
         onRepeat = { run(Brain.send("repeat")) },
         onShuffle = { run(Brain.send("shuffle")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
+        onClearMessage = { state = state.copy(message = null) },
         // BACKGROUND 건반 = 백그라운드 재생 켜고 끄기 (홈으로 보내는 버튼이 아님)
         onBackground = { run(Brain.send("bgplay")) },
         onFullScreen = { run(Brain.send("fullscreen")) },

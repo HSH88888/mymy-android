@@ -228,7 +228,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                 }
                 Column(Modifier.fillMaxHeight().weight(1f)) {
                     RackPanel(state, actions, Modifier.weight(1f))
-                    MessageLine(state)
+                    MessageLine(state, actions)
                 }
             }
         } else {
@@ -243,7 +243,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                         bands.forEach { PhotoBand(it, w, images, state, actions, query, spin) }
                     }
                 }
-                MessageLine(state)
+                MessageLine(state, actions)
                 Spacer(Modifier.height(peek))
             }
             BottomRack(state, actions, peek)
@@ -253,8 +253,13 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
 }
 
 @Composable
-private fun MessageLine(state: UiState) {
+private fun MessageLine(state: UiState, actions: TapeActions) {
     val msg = state.message ?: return
+    // 안내 글은 4초 뒤 저절로 사라진다
+    LaunchedEffect(msg) {
+        kotlinx.coroutines.delay(4000)
+        actions.onClearMessage()
+    }
     Text(
         msg,
         color = Palette.amber,
@@ -403,7 +408,7 @@ private fun PhotoBand(
                                         state.searching -> "찾는 중…"
                                         else -> "Search music…"
                                     },
-                                    color = if (state.listening) Color(0xFFFF6B5E) else Color(0xFF77736D),
+                                    color = if (state.listening) Palette.amber else Color(0xFF77736D),
                                     fontSize = units(30f),
                                     maxLines = 1,
                                 )
@@ -422,17 +427,17 @@ private fun PhotoBand(
             }
             Box(
                 Modifier.at(MIC).drawBehind {
-                    // 듣는 중 — 마이크에 빨간 불 (다시 누르면 멈춤)
+                    // 듣는 중 — 마이크에 주황 불 (다시 누르면 멈춤)
                     if (state.listening) {
                         val r = size.minDimension * 0.62f
                         drawCircle(
                             Brush.radialGradient(
-                                listOf(Color(0xFFFF3B30).copy(alpha = 0.75f), Color(0xFFFF3B30).copy(alpha = 0.25f), Color.Transparent),
+                                listOf(Palette.amber.copy(alpha = 0.75f), Palette.amber.copy(alpha = 0.25f), Color.Transparent),
                                 center = center, radius = r,
                             ),
                             radius = r,
                         )
-                        drawCircle(Color(0xFFFF4A3D), radius = r * 0.62f, style = Stroke(2.2f * pxPerUnit))
+                        drawCircle(Palette.amberHot, radius = r * 0.62f, style = Stroke(2.2f * pxPerUnit))
                     }
                 }.tap { actions.onMic() },
             )
