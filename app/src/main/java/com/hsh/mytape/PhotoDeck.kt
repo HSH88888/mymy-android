@@ -121,7 +121,8 @@ private val KEYS = Band(1168f, 1482f)
 /** 사진 속 물건들의 자리 (x, y, 폭, 높이) */
 private class Spot(val x: Float, val y: Float, val w: Float, val h: Float)
 
-private val TITLE = Spot(318f, 452f, 336f, 50f)
+// 라벨 제목 — 라벨 폭을 거의 다 쓴다 (긴 제목도 더 많이 보이게)
+private val TITLE = Spot(165f, 452f, 611f, 50f)
 private val SEARCH_PILL = Spot(56f, 146f, 724f, 98f)   // 돋보기~마이크 앞까지 — 어디를 눌러도 자판이 열린다
 private val SEARCH_TEXT = Spot(168f, 150f, 562f, 90f)
 private val SEARCH_ICON = Spot(78f, 150f, 82f, 90f)
@@ -258,16 +259,39 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
         val plan = remember(maxWidth, maxHeight) { Brain.layout(maxWidth.value, maxHeight.value) }
         val bands = plan.bands.map { Band(it.first, it.second) }
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
+        // 펼친 가로 — 위 시계줄·아래 버튼줄을 숨겨 위아래 빈 곳 없이 (가장자리를 밀면 잠깐 보인다)
+        SystemBars(hidden = plan.side || state.fullScreen, fullScreenKey = state.fullScreen)
         if (plan.side) {
-            Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BoxWithConstraints(Modifier.fillMaxHeight().width(plan.photoW.dp), contentAlignment = Alignment.Center) {
-                    val w = min(maxWidth.value, maxHeight.value * PHOTO_W / units).dp
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        bands.forEach { PhotoBand(it, w, images, state, actions, query, spin) }
-                    }
+            // 데크(사진) 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 틈 없이 붙인다
+            val w = min(plan.photoW, maxHeight.value * PHOTO_W / units).dp
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxHeight().width(w),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    bands.forEach { PhotoBand(it, w, images, state, actions, query, spin) }
                 }
-                Column(Modifier.fillMaxHeight().weight(1f)) {
-                    RackPanel(state, actions, Modifier.weight(1f))
+                Column(
+                    Modifier
+                        .fillMaxHeight()
+                        .weight(1f)
+                        .background(Brush.verticalGradient(listOf(Color(0xFF26231F), Color(0xFF15120E)))),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().height(54.dp).drawBehind { metalPlate(images) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // 가로에서는 랙이 늘 펼쳐져 있으니 ▲▼ 없이
+                        RackTabs(state, actions, arrow = null)
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.amberDeep.copy(alpha = 0.5f), Color.Transparent))),
+                    )
+                    RackPanel(state, actions, Modifier.weight(1f).padding(8.dp), showTabs = false)
                     MessageLine(state, actions)
                 }
             }
@@ -289,6 +313,27 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
             BottomRack(state, actions, peek, images)
         }
         LogOverlay(state, actions)
+    }
+}
+
+/** 상태바·내비게이션 바 숨기기 — 가로 펼침이거나 FULL SCREEN 이 켜져 있을 때 */
+@Composable
+private fun SystemBars(hidden: Boolean, fullScreenKey: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(hidden, fullScreenKey) {
+        var ctx = view.context
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+        val window = (ctx as? android.app.Activity)?.window
+        if (window != null) {
+            val c = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            if (hidden) {
+                c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else {
+                c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose { }
     }
 }
 
@@ -458,13 +503,14 @@ private fun PhotoBand(
                 else -> "MY TAPE"
             }
             val size = when {
-                title.length <= 14 -> 48f
-                title.length <= 22 -> 42f
-                else -> 36f
+                title.length <= 18 -> 48f
+                title.length <= 26 -> 42f
+                title.length <= 34 -> 37f
+                else -> 33f
             }
             Box(Modifier.at(TITLE), contentAlignment = Alignment.BottomCenter) {
                 Text(
-                    shortTitle(title, 60),
+                    shortTitle(title, 90),
                     color = Color(0xFF2A241D),
                     fontFamily = Palette.hand,
                     fontSize = units(size),
