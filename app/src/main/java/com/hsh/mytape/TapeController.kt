@@ -192,6 +192,14 @@ class TapeController private constructor(private val app: Context) {
             known[tape.id] = tape
             run(Brain.send("play", tape.id, queue.joinToString(",") { it.id }))
         },
+        onStar = { tape ->
+            known[tape.id] = tape
+            val inRack = state.rack.any { it.id == tape.id }
+            val rack = if (inRack) Tapes.remove(state.rack, tape.id) else Tapes.put(state.rack, tape)
+            store.save(rack)
+            state = state.copy(rack = rack)
+            DebugLog.add(if (inRack) "★ 내 테이프에서 뺌: ${tape.title.take(30)}" else "☆ 내 테이프에 꽂음: ${tape.title.take(30)}")
+        },
         onRemove = { tape ->
             val rack = Tapes.remove(state.rack, tape.id)
             store.save(rack)

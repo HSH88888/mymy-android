@@ -100,6 +100,8 @@ data class TapeActions(
     val onStop: () -> Unit = {},
     val onReset: () -> Unit = {},
     val onToggleList: () -> Unit = {},
+    /** 별 — 내 테이프에 꽂기/빼기 */
+    val onStar: (Tape) -> Unit = {},
     val onBackground: () -> Unit = {},
     val onPrev: () -> Unit = {},
     val onRepeat: () -> Unit = {},
@@ -802,7 +804,10 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier)
                 ShelfLabel("검색 결과 · TAP TO PLAY")
                 Spacer(Modifier.height(7.dp))
                 state.results.forEachIndexed { i, t ->
-                    TapeRow(t, i, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) })
+                    TapeRow(
+                        t, i, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) },
+                        starred = state.rack.any { it.id == t.id }, onStar = { actions.onStar(t) },
+                    )
                     ShelfBar()
                 }
                 Spacer(Modifier.height(10.dp))
@@ -811,7 +816,10 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier)
                 ShelfLabel("내 테이프 · ${state.rack.size}")
                 Spacer(Modifier.height(7.dp))
                 state.rack.forEachIndexed { i, t ->
-                    TapeRow(t, i + 1, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) })
+                    TapeRow(
+                        t, i + 1, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) },
+                        starred = true, onStar = { actions.onStar(t) },
+                    )
                     ShelfBar()
                 }
             } else if (!state.searching && state.results.isEmpty()) {
@@ -869,7 +877,15 @@ private fun ShelfLabel(text: String) {
 }
 
 @Composable
-private fun TapeRow(tape: Tape, index: Int, selected: Boolean, onTap: () -> Unit, onLong: () -> Unit) {
+private fun TapeRow(
+    tape: Tape,
+    index: Int,
+    selected: Boolean,
+    onTap: () -> Unit,
+    onLong: () -> Unit,
+    starred: Boolean = false,
+    onStar: () -> Unit = {},
+) {
     val label = labelColors[index.mod(labelColors.size)]
     val dark = label.red * 0.299f + label.green * 0.587f + label.blue * 0.114f < 0.55f
     val ink = if (dark) Color(0xFFF2E9D4) else Palette.ink
@@ -921,7 +937,10 @@ private fun TapeRow(tape: Tape, index: Int, selected: Boolean, onTap: () -> Unit
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
+            // 별 — ☆ 누르면 내 테이프에 꽂고, ★ 누르면 뺀다
+            StarButton(starred, onStar)
+            Spacer(Modifier.width(4.dp))
             // 테이프 종류 판
             Box(
                 Modifier
@@ -942,6 +961,40 @@ private fun TapeRow(tape: Tape, index: Int, selected: Boolean, onTap: () -> Unit
         }
         Spacer(Modifier.width(4.dp))
     }
+}
+
+/** 테이프 줄의 별 — 어두운 동그란 받침 위에 ☆(빈 별) / ★(주황, 은은한 빛) */
+@Composable
+private fun StarButton(starred: Boolean, onStar: () -> Unit) {
+    Box(
+        Modifier
+            .size(30.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onStar() }
+            .drawBehind {
+                val c = center
+                val r = size.minDimension / 2f
+                if (starred) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.55f), Color.Transparent), center = c, radius = r * 1.15f),
+                        radius = r * 1.15f, center = c,
+                    )
+                }
+                drawCircle(Color(0xFF181511), radius = r * 0.86f, center = c)
+                drawCircle(Color(0xFF463C30), radius = r * 0.86f, center = c, style = Stroke(1.dp.toPx()))
+                val star = Path().apply {
+                    for (k in 0 until 10) {
+                        val a = (-Math.PI / 2 + k * Math.PI / 5).toFloat()
+                        val rr = if (k % 2 == 0) r * 0.58f else r * 0.26f
+                        val x = c.x + rr * kotlin.math.cos(a)
+                        val y = c.y + rr * kotlin.math.sin(a)
+                        if (k == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
+                }
+                if (starred) drawPath(star, Color(0xFFFFB040))
+                else drawPath(star, Color(0xFFAAA091), style = Stroke(1.4.dp.toPx()))
+            },
+    )
 }
 
 /** 긴 제목 줄이기 (랙·알림에서 쓴다) */
