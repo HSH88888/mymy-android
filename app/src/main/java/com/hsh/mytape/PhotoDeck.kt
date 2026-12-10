@@ -66,7 +66,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -136,8 +142,37 @@ private val LED = Offset(135f, 1066f)
 private val COUNTER_CELLS = listOf(349f to 397f, 404f to 452f, 483f to 532f, 537f to 586f)
 private const val COUNTER_TOP = 1040f
 private const val COUNTER_BOTTOM = 1097f
-private val REELS = listOf(Offset(312.5f, 660f) to 0.42f, Offset(627.5f, 660f) to 0.55f) // 중심, 초당 바퀴
-private const val REEL_R = 58f
+// 릴 — 가운데, 흰 바퀴(허브) 반지름, 감긴 테이프 최소·최대 반지름 (사진 단위)
+private val REEL_CENTERS = listOf(Offset(312.5f, 660f), Offset(627.5f, 660f))
+private const val HUB_R = 80f
+private const val PACK_MIN = 82f
+private const val PACK_MAX = 150f
+/** 테이프 선속도 (사진 단위/초) — 진짜 카세트 4.76cm/s 를 사진 크기로 옮긴 값 */
+private const val TAPE_SPEED = 355f
+/** 한 면 길이 — Rust 와 같다 */
+private const val SIDE_MS = 60f * 60f * 1000f
+// 릴이 보이는 창 (감긴 테이프는 이 안에서만 보인다)
+private const val SLOT_L = 235f
+private const val SLOT_T = 583f
+private const val SLOT_R = 705f
+private const val SLOT_B = 737f
+private const val SLOT_CORNER = 76f
+private val GLASS = Spot(392f, 622f, 156f, 76f)
+// B면일 때 덮는 자리 — 라벨의 "A/" 와 왼쪽 네모 배지
+private val SIDE_MARK = Spot(392f, 506f, 34f, 48f)
+private val SIDE_BADGE = Spot(146f, 600f, 52f, 54f)
+/** 플립 숫자판 가운데 이음매 (칸 높이 비율) */
+private const val FLIP_SEAM = 0.47f
+
+/** 감긴 양 → 왼쪽·오른쪽 테이프 반지름. 넓이가 테이프 길이에 비례하니 반지름은 제곱근으로 */
+private fun packRadii(tapeMs: Long, sideB: Boolean): Pair<Float, Float> {
+    val f = (tapeMs / SIDE_MS).coerceIn(0f, 1f)
+    val span = PACK_MAX * PACK_MAX - PACK_MIN * PACK_MIN
+    val supply = kotlin.math.sqrt(PACK_MIN * PACK_MIN + (1f - f) * span)
+    val take = kotlin.math.sqrt(PACK_MIN * PACK_MIN + f * span)
+    // A면: 왼쪽 → 오른쪽으로 감긴다. B면: 반대로
+    return if (sideB) take to supply else supply to take
+}
 
 private enum class KeyId { REW, PLAY, PAUSE, STOP, FF }
 
@@ -155,7 +190,11 @@ private val KEY_SPOTS = listOf(
 private class DeckImages(
     val base: ImageBitmap,
     val metal: ImageBitmap,
-    val reels: List<ImageBitmap>,
+    val hubs: List<ImageBitmap>,
+    val pack: ImageBitmap,
+    val glass: ImageBitmap,
+    val sideMark: ImageBitmap,
+    val sideBadge: ImageBitmap,
     val lit: Map<KeyId, ImageBitmap>,
 )
 
@@ -163,8 +202,12 @@ private class DeckImages(
 private fun rememberDeckImages(): DeckImages {
     val base = ImageBitmap.imageResource(R.drawable.deck_base)
     val metal = ImageBitmap.imageResource(R.drawable.metal_tile)
-    val reelL = ImageBitmap.imageResource(R.drawable.reel_l)
-    val reelR = ImageBitmap.imageResource(R.drawable.reel_r)
+    val hubL = ImageBitmap.imageResource(R.drawable.hub_l)
+    val hubR = ImageBitmap.imageResource(R.drawable.hub_r)
+    val pack = ImageBitmap.imageResource(R.drawable.pack)
+    val glass = ImageBitmap.imageResource(R.drawable.glass)
+    val sideB = ImageBitmap.imageResource(R.drawable.side_b)
+    val badgeB = ImageBitmap.imageResource(R.drawable.badge_b)
     val rew = ImageBitmap.imageResource(R.drawable.lit_rew)
     val play = ImageBitmap.imageResource(R.drawable.lit_play)
     val pause = ImageBitmap.imageResource(R.drawable.lit_pause)
@@ -172,7 +215,7 @@ private fun rememberDeckImages(): DeckImages {
     val ff = ImageBitmap.imageResource(R.drawable.lit_ff)
     return remember(base) {
         DeckImages(
-            base, metal, listOf(reelL, reelR),
+            base, metal, listOf(hubL, hubR), pack, glass, sideB, badgeB,
             mapOf(KeyId.REW to rew, KeyId.PLAY to play, KeyId.PAUSE to pause, KeyId.STOP to stop, KeyId.FF to ff),
         )
     }
@@ -212,7 +255,7 @@ private fun Modifier.photoMetal(images: DeckImages): Modifier = this
 @Composable
 fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: Boolean) {
     val images = rememberDeckImages()
-    val spin = rememberSpin(state.playing && live)
+    val spin = rememberSpin(state.playing && live, state)
     BoxWithConstraints(Modifier.fillMaxSize().photoMetal(images)) {
         // 화면 비율에 맞는 배치는 Rust 판단 엔진이 고른다 (사진 한 장 / 띠 쌓기 / 오른쪽 랙 …)
         val plan = remember(maxWidth, maxHeight) { Brain.layout(maxWidth.value, maxHeight.value) }
@@ -270,19 +313,34 @@ private fun MessageLine(state: UiState, actions: TapeActions) {
     )
 }
 
-/** 재생 중 릴 각도 (초 단위 시간) */
-private class Spin { var seconds by mutableFloatStateOf(0f) }
+/** 재생 중 릴 각도 (도) — 왼쪽·오른쪽 */
+private class Spin {
+    var left by mutableFloatStateOf(0f)
+    var right by mutableFloatStateOf(0f)
+}
 
+/**
+ * 진짜 카세트처럼 — 테이프는 같은 빠르기로 지나가니 얇게 감긴 릴은 빨리, 두껍게 감긴 릴은 천천히 돈다.
+ * (각속도 = 선속도 ÷ 반지름) A면은 시계 반대, B면은 시계 방향
+ */
 @Composable
-private fun rememberSpin(running: Boolean): Spin {
+private fun rememberSpin(running: Boolean, state: UiState): Spin {
     val spin = remember { Spin() }
+    val now by androidx.compose.runtime.rememberUpdatedState(state)
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var last = 0L
         while (true) {
-            withFrameNanos { now ->
-                if (last != 0L) spin.seconds += ((now - last) / 1_000_000_000.0).toFloat()
-                last = now
+            withFrameNanos { t ->
+                if (last != 0L) {
+                    val dt = ((t - last) / 1_000_000_000.0).toFloat().coerceAtMost(0.1f)
+                    val (rl, rr) = packRadii(now.tapeMs, now.sideB)
+                    val dir = if (now.sideB) 1f else -1f
+                    val deg = (180f / Math.PI.toFloat()) * TAPE_SPEED * dt
+                    spin.left = (spin.left + dir * deg / rl) % 360f
+                    spin.right = (spin.right + dir * deg / rr) % 360f
+                }
+                last = t
             }
         }
     }
@@ -337,16 +395,53 @@ private fun PhotoBand(
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 filterQuality = FilterQuality.High,
             )
-            if (REELS[0].first.y in band.top..band.bottom) {
-                REELS.forEachIndexed { i, (c, rps) ->
-                    val img = images.reels[i]
-                    val center = Offset(c.x * s, (c.y - band.top) * s)
-                    val r = REEL_R * s
-                    rotate(spin.seconds * rps * 360f, pivot = center) {
+            if (SLOT_T >= band.top && SLOT_B <= band.bottom) {
+                val top = band.top
+                val (rl, rr) = packRadii(state.tapeMs, state.sideB)
+                val angles = listOf(spin.left, spin.right)
+                fun disc(img: ImageBitmap, c: Offset, r: Float, angle: Float) {
+                    val center = Offset(c.x * s, (c.y - top) * s)
+                    rotate(angle, pivot = center) {
                         drawImage(
                             img,
-                            dstOffset = IntOffset((center.x - r).roundToInt(), (center.y - r).roundToInt()),
-                            dstSize = IntSize((2 * r).roundToInt(), (2 * r).roundToInt()),
+                            dstOffset = IntOffset(((c.x - r) * s).roundToInt(), ((c.y - top - r) * s).roundToInt()),
+                            dstSize = IntSize((2 * r * s).roundToInt(), (2 * r * s).roundToInt()),
+                            filterQuality = FilterQuality.High,
+                        )
+                    }
+                }
+                // 1) 감긴 테이프 — 창 안에서만 보인다
+                val slot = Path().apply {
+                    addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            SLOT_L * s, (SLOT_T - top) * s, SLOT_R * s, (SLOT_B - top) * s,
+                            CornerRadius(SLOT_CORNER * s),
+                        ),
+                    )
+                }
+                clipPath(slot) {
+                    disc(images.pack, REEL_CENTERS[0], rl, angles[0])
+                    disc(images.pack, REEL_CENTERS[1], rr, angles[1])
+                }
+                // 2) 흰 바퀴(허브)
+                disc(images.hubs[0], REEL_CENTERS[0], HUB_R, angles[0])
+                disc(images.hubs[1], REEL_CENTERS[1], HUB_R, angles[1])
+                // 3) 가운데 유리 창
+                drawImage(
+                    images.glass,
+                    dstOffset = IntOffset((GLASS.x * s).roundToInt(), ((GLASS.y - top) * s).roundToInt()),
+                    dstSize = IntSize((GLASS.w * s).roundToInt(), (GLASS.h * s).roundToInt()),
+                    filterQuality = FilterQuality.High,
+                )
+            }
+            // B면 — 라벨의 A/ 와 배지를 B 로
+            if (state.sideB) {
+                for ((spot, img) in listOf(SIDE_MARK to images.sideMark, SIDE_BADGE to images.sideBadge)) {
+                    if (spot.y >= band.top && spot.y + spot.h <= band.bottom) {
+                        drawImage(
+                            img,
+                            dstOffset = IntOffset((spot.x * s).roundToInt(), ((spot.y - band.top) * s).roundToInt()),
+                            dstSize = IntSize((spot.w * s).roundToInt(), (spot.h * s).roundToInt()),
                             filterQuality = FilterQuality.High,
                         )
                     }
@@ -448,28 +543,7 @@ private fun PhotoBand(
             val text = Tapes.counter(state.positionMs).replace(":", "")
             COUNTER_CELLS.forEachIndexed { i, (x0, x1) ->
                 val cell = Spot(x0, COUNTER_TOP, x1 - x0, COUNTER_BOTTOM - COUNTER_TOP)
-                Box(Modifier.at(cell), contentAlignment = Alignment.Center) {
-                    Text(
-                        text.getOrNull(i)?.toString() ?: "0",
-                        color = Color(0xFFDAD8D2),
-                        fontFamily = FontFamily.SansSerif,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = units(52f),
-                        lineHeight = units(52f),
-                        modifier = Modifier.graphicsLayer(scaleX = 0.86f),
-                    )
-                    // 숫자 드럼의 가운데 이음매
-                    Canvas(Modifier.fillMaxSize()) {
-                        val y = size.height * 0.48f
-                        drawLine(Color.Black.copy(alpha = 0.55f), Offset(0f, y), Offset(size.width, y), 1.6f * pxPerUnit)
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.35f), 0.25f to Color.Transparent,
-                                0.75f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.40f),
-                            ),
-                        )
-                    }
-                }
+                FlipDigit(text.getOrNull(i) ?: '0', pxPerUnit, Modifier.at(cell))
             }
             LedButton(Modifier.at(REPEAT_BTN), REPEAT_LED, REPEAT_BTN, state.repeatOne, pxPerUnit) { actions.onRepeat() }
         }
@@ -886,6 +960,114 @@ private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp, images: D
                     .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.amberDeep.copy(alpha = 0.5f), Color.Transparent))),
             )
             RackPanel(state, actions, Modifier.weight(1f).padding(8.dp), showTabs = false)
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 플립 숫자판
+
+/** 플립 시계 글꼴 (Roboto Condensed SemiBold 숫자만) */
+private var flipTypeface: android.graphics.Typeface? = null
+
+private fun flipFace(ctx: android.content.Context): android.graphics.Typeface =
+    flipTypeface ?: (runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.flip_digits) }.getOrNull()
+        ?: android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)).also { flipTypeface = it }
+
+/**
+ * 플립 시계 숫자 한 칸 — 숫자가 바뀌면
+ *  ① 위쪽 판(옛 숫자 윗반)이 이음매를 축으로 앞으로 꺾여 내려오고
+ *  ② 이어서 아래쪽 판(새 숫자 아랫반)이 내려와 탁 붙는다 (살짝 튕김)
+ */
+@Composable
+private fun FlipDigit(ch: Char, pxPerUnit: Float, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = flipFace(ctx)
+            textAlign = android.graphics.Paint.Align.CENTER
+            color = 0xFFDAD8D2.toInt()
+        }
+    }
+    var shown by remember { mutableStateOf(ch) }
+    var prev by remember { mutableStateOf(ch) }
+    val p = remember { Animatable(1f) }
+    LaunchedEffect(ch) {
+        if (ch == shown) return@LaunchedEffect
+        prev = shown
+        shown = ch
+        p.snapTo(0f)
+        p.animateTo(1f, tween(320, easing = LinearEasing))
+    }
+    val t = p.value
+    val density = LocalDensity.current.density
+
+    Box(modifier) {
+        // 뒤판: 위는 새 숫자, 아래는 (넘어가는 동안) 옛 숫자
+        FlipHalf(shown, top = true, shade = 0f, paint = paint)
+        FlipHalf(if (t < 1f) prev else shown, top = false, shade = 0f, paint = paint)
+        if (t < 0.5f) {
+            // ① 위쪽 판이 앞으로 꺾여 내려온다 (0° → -90°)
+            val a = (t / 0.5f).let { it * it }
+            FlipHalf(
+                prev, top = true, shade = 0.55f * a, paint = paint,
+                modifier = Modifier.graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, FLIP_SEAM)
+                    rotationX = -90f * a
+                    cameraDistance = 14f * density
+                },
+            )
+        } else if (t < 1f) {
+            // ② 아래쪽 판이 내려와 붙는다 (90° → 0°, 살짝 지나쳤다 돌아옴)
+            val q = (t - 0.5f) / 0.5f
+            val c1 = 1.9f
+            val back = 1f + (c1 + 1f) * (q - 1f) * (q - 1f) * (q - 1f) + c1 * (q - 1f) * (q - 1f)
+            val angle = 90f * (1f - back)
+            FlipHalf(
+                shown, top = false, shade = 0.5f * (angle / 90f).coerceIn(0f, 1f), paint = paint,
+                modifier = Modifier.graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, FLIP_SEAM)
+                    rotationX = angle
+                    cameraDistance = 14f * density
+                },
+            )
+        }
+        // 이음매와 위아래 그늘
+        Canvas(Modifier.fillMaxSize()) {
+            val y = size.height * FLIP_SEAM
+            drawLine(Color.Black.copy(alpha = 0.75f), Offset(0f, y), Offset(size.width, y), 1.6f * pxPerUnit)
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.30f), 0.22f to Color.Transparent,
+                    0.78f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f),
+                ),
+            )
+        }
+    }
+}
+
+/** 숫자판 반쪽 — 판 바탕 + 숫자를 이음매 위(또는 아래)만 그린다 */
+@Composable
+private fun FlipHalf(ch: Char, top: Boolean, shade: Float, paint: android.graphics.Paint, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxSize()) {
+        val seam = size.height * FLIP_SEAM
+        val y0 = if (top) 0f else seam
+        val y1 = if (top) seam else size.height
+        clipRect(0f, y0, size.width, y1) {
+            drawRoundRect(
+                Brush.verticalGradient(
+                    if (top) listOf(Color(0xFF242423), Color(0xFF1C1C1B)) else listOf(Color(0xFF161615), Color(0xFF1B1B1A)),
+                    startY = y0, endY = y1,
+                ),
+                topLeft = Offset(0f, y0),
+                size = Size(size.width, y1 - y0),
+                cornerRadius = CornerRadius(size.width * 0.06f),
+            )
+            paint.textSize = size.height * 1.0f
+            val bounds = android.graphics.Rect()
+            paint.getTextBounds("0", 0, 1, bounds)
+            val baseline = seam + bounds.height() / 2f
+            drawContext.canvas.nativeCanvas.drawText(ch.toString(), size.width / 2f, baseline, paint)
+            if (shade > 0f) drawRect(Color.Black.copy(alpha = shade), Offset(0f, y0), Size(size.width, y1 - y0))
         }
     }
 }

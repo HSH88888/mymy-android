@@ -26,6 +26,10 @@ const JUST_STARTED_MS: i64 = 5_000;
 const NO_VIDEO_MS: i64 = 15_000;
 /// PREV 를 눌렀을 때 이만큼 넘게 들었으면 이전 곡이 아니라 지금 곡 처음으로
 const PREV_RESTART_MS: i64 = 3_000;
+/// 카세트 한 면 길이 — 60분. 다 감기면 B면으로 뒤집혀 반대로 감긴다 (오토리버스)
+pub const SIDE_MS: i64 = 60 * 60 * 1000;
+/// 한 번에 이보다 크게 뛴 위치는 테이프 감김으로 치지 않는다 (곡 바뀜·처음으로)
+const JUMP_MS: i64 = 15_000;
 
 #[derive(Debug, Default)]
 pub struct Deck {
@@ -58,6 +62,12 @@ pub struct Deck {
     listen_paused: bool,
     /// 말을 알아들어 검색 중 — 결과가 없으면 멈췄던 노래를 다시
     resume_if_empty: bool,
+    /// 지금 면에서 감긴 양 (밀리초, 0 ~ SIDE_MS)
+    tape_ms: i64,
+    /// B면인지 (false = A면)
+    side_b: bool,
+    /// 감김 계산용 직전 곡 위치
+    last_pos: i64,
     tz_offset_min: i64,
     log: VecDeque<String>,
 }
@@ -120,6 +130,10 @@ impl Deck {
                 }
                 if parts.len() >= 7 {
                     self.shuffle = flag(parts.get(5));
+                }
+                if parts.len() >= 9 {
+                    self.tape_ms = num(parts.get(6)).clamp(0, SIDE_MS - 1);
+                    self.side_b = parts.get(7).map(|v| v.trim() == "B").unwrap_or(false);
                 }
                 self.rng = (now as u64) | 1;
             }
@@ -386,7 +400,7 @@ impl Deck {
         out.push(
             "STATE",
             &format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 counter,
                 self.dur,
                 self.playing as u8,
@@ -398,12 +412,15 @@ impl Deck {
                 self.bg_play as u8,
                 self.repeat as u8,
                 self.shuffle as u8,
+                self.tape_ms,
+                if self.side_b { "B" } else { "A" },
             ),
         );
         out.lines.join("\n")
     }
 
     fn load(&mut self, id: &str, now: i64, out: &mut Out) {
+        self.last_pos = 0;
         self.listen_paused = false;
         self.resume_if_empty = false;
         self.current = Some(id.to_string());
@@ -501,6 +518,19 @@ impl Deck {
         self.load(id, now, out);
     }
 
+    /// 테이프 감기 — 한 면이 다 감기면 뒤집어 반대로
+    fn wind(&mut self, d: i64, now: i64) {
+        self.tape_ms += d;
+        if self.tape_ms >= SIDE_MS {
+            self.tape_ms -= SIDE_MS;
+            self.side_b = !self.side_b;
+            self.note(now, if self.side_b { "테이프 끝 — B면으로 뒤집어 반대로 감기" } else { "테이프 끝 — A면으로 뒤집어 반대로 감기" });
+        }
+        if self.tape_ms < 0 {
+            self.tape_ms = 0;
+        }
+    }
+
     fn restart(&mut self, out: &mut Out) {
         out.push("SEEKTO", "0");
         out.push("JS", "play");
@@ -550,6 +580,14 @@ impl Deck {
         }
         if ad != self.ad && has_video {
             self.note(now, if ad { "광고 시작" } else { "광고 끝" });
+        }
+        // 테이프 감기 — 실제로 흐른 만큼 (되감기·빨리감기도 그만큼), 광고는 빼고
+        if self.loaded && has_video && !ad {
+            let d = pos - self.last_pos;
+            if d.abs() < JUMP_MS {
+                self.wind(d, now);
+            }
+            self.last_pos = pos;
         }
         self.pos = pos;
         self.dur = dur;
@@ -939,6 +977,33 @@ mod tests {
         d.handle(&format!("listen_end\t1\t{}", T0 + 9000));
         let out = d.handle(&format!("results\t1\t2\tB\tB,C\t{}", T0 + 10_000));
         assert!(actions(&out).contains(&"LOAD\tB".to_string()));
+    }
+
+    #[test]
+    fn tape_winds_with_listening_and_flips_to_b() {
+        let mut d = Deck::new();
+        // 59분 59초까지 감긴 A면에서 시작
+        d.handle(&format!("init\t540\t0\t1\t0\t0\t{}\tA\t{T0}", SIDE_MS - 2000));
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        let mut t = T0;
+        for k in 1..=6 {
+            t += 1000;
+            d.handle(&format!("poll\t{}\t200000\t1\t1\t0\t{t}", k * 1000));
+        }
+        let out = d.handle(&format!("poll\t6500\t200000\t1\t1\t0\t{}", t + 500));
+        let st = state(&out);
+        assert_eq!(st[13], "B", "다 감기면 B면");
+        assert!(st[12].parse::<i64>().unwrap() < 10_000);
+    }
+
+    #[test]
+    fn ads_and_song_jumps_do_not_wind_tape() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX,Y\t{T0}"));
+        d.handle(&format!("poll\t3000\t200000\t1\t1\t0\t{}", T0 + 3000));
+        d.handle(&format!("poll\t15000\t30000\t1\t1\t1\t{}", T0 + 4000));   // 광고
+        let out = d.handle(&format!("poll\t180000\t200000\t1\t1\t0\t{}", T0 + 5000)); // 큰 점프
+        assert_eq!(state(&out)[12], "3000");
     }
 
     #[test]

@@ -24,6 +24,10 @@ object Brain {
         val repeat: Boolean = false,
         /** 랜덤 */
         val shuffle: Boolean = false,
+        /** 지금 면에서 감긴 양 (0 ~ 60분) */
+        val tapeMs: Long = 0,
+        /** B면인지 */
+        val sideB: Boolean = false,
     )
 
     @Volatile
@@ -94,6 +98,8 @@ object Brain {
             bgPlay = p.getOrNull(8)?.let { it == "1" } ?: true,
             repeat = b(9),
             shuffle = b(10),
+            tapeMs = l(11),
+            sideB = p.getOrNull(12) == "B",
         )
     }
 }

@@ -95,6 +95,12 @@ class PreviewTest {
     }
 
     @Test
+    fun coverSideB() {
+        // B면, 30분쯤 감긴 상태 — 양쪽 테이프 두께가 같아야 한다
+        render(statePlaying().copy(sideB = true, tapeMs = 30L * 60_000), "", "$dir/mytape-cover-sideb-preview.png")
+    }
+
+    @Test
     fun coverRackOpen() {
         render(statePlaying(listOf(rack[0], Tape("newTapeId01", "새로 찾은 곡 (별 안 누름)", "x", 200))).copy(listOpen = true, tab = "B"), "lofi", "$dir/mytape-cover-rack-preview.png")
     }

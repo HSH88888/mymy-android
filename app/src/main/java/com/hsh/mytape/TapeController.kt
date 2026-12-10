@@ -62,6 +62,10 @@ class TapeController private constructor(private val app: Context) {
     /** ★ 빼기 애니메이션 예약 (곡마다) — 다시 누르면 취소 */
     private val fadeJobs = HashMap<String, List<Runnable>>()
 
+    /** 테이프 감긴 양 — 껐다 켜도 이어지게 가끔 저장 */
+    private var savedTape = 0L
+    private var savedSide = "A"
+
     init {
         val saved = store.load()
         saved.forEach { known[it.id] = it }
@@ -71,12 +75,18 @@ class TapeController private constructor(private val app: Context) {
         PlaybackService.keepOnExit = bg
         val rep = prefs.getBoolean("repeat", false)
         val shuf = prefs.getBoolean("shuffle", false)
+        savedTape = prefs.getLong("tape_ms", 0L)
+        savedSide = prefs.getString("side", "A") ?: "A"
         run(Brain.send(
             "init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0",
             if (bg) "1" else "0", if (rep) "1" else "0", if (shuf) "1" else "0",
+            savedTape.toString(), savedSide,
         ))
         last?.let { Brain.send("select", it.id) }
-        state = UiState(rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg, repeatOne = rep, shuffle = shuf)
+        state = UiState(
+            rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg, repeatOne = rep, shuffle = shuf,
+            tapeMs = Brain.last.tapeMs, sideB = Brain.last.sideB,
+        )
         if (!NativeEngine.available) {
             state = state.copy(message = "판단 엔진(.so)을 불러오지 못했어요: ${NativeEngine.loadError}")
         }
@@ -310,7 +320,15 @@ class TapeController private constructor(private val app: Context) {
             bgPlay = s.bgPlay,
             repeatOne = s.repeat,
             shuffle = s.shuffle,
+            tapeMs = s.tapeMs,
+            sideB = s.sideB,
         )
+        val side = if (s.sideB) "B" else "A"
+        if (side != savedSide || kotlin.math.abs(s.tapeMs - savedTape) >= 10_000) {
+            savedTape = s.tapeMs
+            savedSide = side
+            prefs.edit().putLong("tape_ms", s.tapeMs).putString("side", side).apply()
+        }
     }
 
     /** Rust 가 고른 테이프를 장착 — 랙 맨 앞에 꽂고 재생기에 싣는다 */

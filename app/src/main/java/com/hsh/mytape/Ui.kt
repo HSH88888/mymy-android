@@ -81,6 +81,10 @@ data class UiState(
     val playing: Boolean = false,
     val loading: Boolean = false,
     val positionMs: Long = 0L,
+    /** 카세트 한 면(60분)에서 감긴 양 — 릴 두께를 정한다 */
+    val tapeMs: Long = 0L,
+    /** B면 (A면이 다 감기면 뒤집혀 반대로 감긴다) */
+    val sideB: Boolean = false,
     val durationMs: Long = 0L,
     val searching: Boolean = false,
     val listening: Boolean = false,
