@@ -53,6 +53,8 @@ pub struct Deck {
     bg_play: bool,
     /// 한 곡 반복 (REPEAT 버튼) — 곡이 끝나면 다음 곡 대신 처음부터
     repeat: bool,
+    /// 숫자판에 남은 시간을 보이는지 (숫자판을 누르면 바뀜, 카운터 불이 꺼진다)
+    remain: bool,
     /// 랜덤 (SHUFFLE 버튼) — 다음 곡을 아직 안 들은 곡 중에서 무작위로
     shuffle: bool,
     /// 랜덤일 때 들은 곡들 (PREV 로 되돌아가기 + 안 들은 곡 고르기)
@@ -134,6 +136,9 @@ impl Deck {
                 if parts.len() >= 9 {
                     self.tape_ms = num(parts.get(6)).clamp(0, SIDE_MS - 1);
                     self.side_b = parts.get(7).map(|v| v.trim() == "B").unwrap_or(false);
+                }
+                if parts.len() >= 10 {
+                    self.remain = flag(parts.get(8));
                 }
                 self.rng = (now as u64) | 1;
             }
@@ -306,6 +311,11 @@ impl Deck {
                     }
                 }
             }
+            // remain — 숫자판을 눌렀다: 지난 시간 ↔ 남은 시간
+            "remain" => {
+                self.remain = !self.remain;
+                out.push("REMAIN", if self.remain { "1" } else { "0" });
+            }
             // repeat — REPEAT 버튼: 한 곡 반복 켜고 끄기
             "repeat" => {
                 self.repeat = !self.repeat;
@@ -409,7 +419,7 @@ impl Deck {
         out.push(
             "STATE",
             &format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 counter,
                 self.dur,
                 self.playing as u8,
@@ -423,6 +433,9 @@ impl Deck {
                 self.shuffle as u8,
                 self.tape_ms,
                 if self.side_b { "B" } else { "A" },
+                self.remain as u8,
+                // 숫자판에 보일 시간 — 남은 시간이면 곡 길이에서 뺀다 (길이를 모르면 지난 시간)
+                if self.remain && self.dur > 0 { (self.dur - counter).max(0) } else { counter },
             ),
         );
         out.lines.join("\n")
@@ -986,6 +999,20 @@ mod tests {
         d.handle(&format!("listen_end\t1\t{}", T0 + 9000));
         let out = d.handle(&format!("results\t1\t2\tB\tB,C\t{}", T0 + 10_000));
         assert!(actions(&out).contains(&"LOAD\tB".to_string()));
+    }
+
+    #[test]
+    fn counter_tap_shows_remaining_time() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        d.handle(&format!("poll\t60000\t200000\t1\t1\t0\t{}", T0 + 1000));
+        let out = d.handle(&format!("remain\t{}", T0 + 1100));
+        assert!(out.lines().any(|l| l == "REMAIN\t1"));
+        let st = state(&out);
+        assert_eq!(st[14], "1");
+        assert_eq!(st[15], "140000");
+        let out = d.handle(&format!("remain\t{}", T0 + 1200));
+        assert_eq!(state(&out)[15], "60000");
     }
 
     #[test]

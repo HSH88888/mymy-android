@@ -493,8 +493,8 @@ private fun PhotoBand(
                     }
                 }
             }
-            if (LED.y in band.top..band.bottom && !state.playing) {
-                // 멈춰 있으면 카운터 옆 불을 끈다
+            if (LED.y in band.top..band.bottom && (!state.playing || state.remain)) {
+                // 멈춰 있거나 숫자판이 남은 시간을 보이는 중이면 카운터 옆 불을 끈다
                 drawCircle(Color(0xFF1A1714).copy(alpha = 0.78f), radius = 11f * s, center = Offset(LED.x * s, (LED.y - band.top) * s))
             }
         }
@@ -587,7 +587,9 @@ private fun PhotoBand(
 
         // 카운터 숫자 + RESET
         if (COUNTER_TOP >= band.top && COUNTER_BOTTOM <= band.bottom) {
-            val text = Tapes.counter(state.positionMs).replace(":", "")
+            // 숫자판을 누르면 지난 시간 ↔ 남은 시간 (남은 시간일 때는 카운터 불이 꺼진다)
+            Box(Modifier.at(COUNTER_WINDOW).tap { actions.onCounter() })
+            val text = Tapes.counter(state.shownMs).replace(":", "")
             COUNTER_CELLS.forEachIndexed { i, (x0, x1) ->
                 val cell = Spot(x0, COUNTER_TOP, x1 - x0, COUNTER_BOTTOM - COUNTER_TOP)
                 FlipDigit(text.getOrNull(i) ?: '0', pxPerUnit, Modifier.at(cell))

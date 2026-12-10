@@ -46,6 +46,7 @@ class PreviewTest {
         playing = true,
         loading = false,
         positionMs = 84_000,
+        shownMs = 84_000,
         durationMs = 228_000,
         results = results,
         rack = rack,

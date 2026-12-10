@@ -80,12 +80,13 @@ class TapeController private constructor(private val app: Context) {
         run(Brain.send(
             "init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0",
             if (bg) "1" else "0", if (rep) "1" else "0", if (shuf) "1" else "0",
-            savedTape.toString(), savedSide,
+            savedTape.toString(), savedSide, if (prefs.getBoolean("remain", false)) "1" else "0",
         ))
         last?.let { Brain.send("select", it.id) }
         state = UiState(
             rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg, repeatOne = rep, shuffle = shuf,
             tapeMs = Brain.last.tapeMs, sideB = Brain.last.sideB,
+            remain = Brain.last.remain, shownMs = Brain.last.shownMs,
         )
         if (!NativeEngine.available) {
             state = state.copy(message = "판단 엔진(.so)을 불러오지 못했어요: ${NativeEngine.loadError}")
@@ -277,6 +278,7 @@ class TapeController private constructor(private val app: Context) {
         onStop = { run(Brain.send("stop")) },
         onReset = { run(Brain.send("reset")) },
         onRepeat = { run(Brain.send("repeat")) },
+        onCounter = { run(Brain.send("remain")) },
         onShuffle = { run(Brain.send("shuffle")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
         onClearMessage = { state = state.copy(message = null) },
@@ -309,6 +311,7 @@ class TapeController private constructor(private val app: Context) {
                 }
                 "BACKGROUND" -> host?.goBackground()
                 "REPEAT" -> prefs.edit().putBoolean("repeat", value == "1").apply()
+                "REMAIN" -> prefs.edit().putBoolean("remain", value == "1").apply()
                 "SHUFFLE" -> prefs.edit().putBoolean("shuffle", value == "1").apply()
                 "BGPLAY" -> {
                     val on = value == "1"
@@ -329,6 +332,8 @@ class TapeController private constructor(private val app: Context) {
             shuffle = s.shuffle,
             tapeMs = s.tapeMs,
             sideB = s.sideB,
+            remain = s.remain,
+            shownMs = s.shownMs,
         )
         val side = if (s.sideB) "B" else "A"
         if (side != savedSide || kotlin.math.abs(s.tapeMs - savedTape) >= 10_000) {

@@ -104,6 +104,10 @@ data class UiState(
     val tapeMs: Long = 0L,
     /** B면 (A면이 다 감기면 뒤집혀 반대로 감긴다) */
     val sideB: Boolean = false,
+    /** 숫자판이 남은 시간을 보이는 중 (카운터 불이 꺼진다) */
+    val remain: Boolean = false,
+    /** 숫자판에 보일 시간 */
+    val shownMs: Long = 0L,
     val durationMs: Long = 0L,
     val searching: Boolean = false,
     val listening: Boolean = false,
@@ -147,6 +151,8 @@ data class TapeActions(
     val onClearMessage: () -> Unit = {},
     /** 별 — 내 테이프에 꽂기/빼기 */
     val onStar: (Tape) -> Unit = {},
+    /** 숫자판을 눌렀다 — 지난 시간 ↔ 남은 시간 */
+    val onCounter: () -> Unit = {},
     /** 내 테이프 순서 바꾸기 — (곡 id, 지금 보이는 목록에서 옮길 자리) */
     val onMove: (String, Int) -> Unit = { _, _ -> },
     /** 내 테이프 탭 고르기 ("" = 전체) */
@@ -630,7 +636,7 @@ private fun CounterBar(state: UiState, actions: TapeActions, modifier: Modifier)
             modifier = Modifier.width(58.dp),
         )
         // 기계식 숫자
-        CounterDigits(state.positionMs, Modifier.weight(1f).height(30.dp))
+        CounterDigits(state.shownMs, Modifier.weight(1f).height(30.dp))
         // 리셋
         Box(
             Modifier

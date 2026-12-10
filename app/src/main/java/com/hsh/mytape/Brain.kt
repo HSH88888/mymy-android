@@ -28,6 +28,10 @@ object Brain {
         val tapeMs: Long = 0,
         /** B면인지 */
         val sideB: Boolean = false,
+        /** 숫자판에 남은 시간을 보이는지 */
+        val remain: Boolean = false,
+        /** 숫자판에 보일 시간 (지난 시간 또는 남은 시간) */
+        val shownMs: Long = 0,
     )
 
     @Volatile
@@ -100,6 +104,8 @@ object Brain {
             shuffle = b(10),
             tapeMs = l(11),
             sideB = p.getOrNull(12) == "B",
+            remain = b(13),
+            shownMs = p.getOrNull(14)?.toLongOrNull() ?: l(0),
         )
     }
 }
