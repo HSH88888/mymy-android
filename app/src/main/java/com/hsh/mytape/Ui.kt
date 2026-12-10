@@ -1129,11 +1129,12 @@ private fun TapeRow(
                     .background(Color(0xFF14120F).copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
             ) {
+                // 곡 길이 (예전 MT-60 자리) — 모르면 한 번 재생할 때 채워진다
+                val len = Tapes.length(tape.durationSec)
                 Text(
-                    Tapes.labelCode(colorKey),
+                    len,
                     color = Palette.labelCream.copy(alpha = 0.92f),
-                    fontSize = 7.sp,
-                    letterSpacing = 0.6.sp,
+                    fontSize = if (len.length > 5) 8.sp else 10.sp,
                     maxLines = 1,
                 )
             }

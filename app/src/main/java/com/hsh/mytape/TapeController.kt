@@ -312,6 +312,21 @@ class TapeController private constructor(private val app: Context) {
                 "BACKGROUND" -> host?.goBackground()
                 "REPEAT" -> prefs.edit().putBoolean("repeat", value == "1").apply()
                 "REMAIN" -> prefs.edit().putBoolean("remain", value == "1").apply()
+                "DUR" -> {
+                    // 곡 길이를 알았다 — 내 테이프·검색 결과에 적어 둔다
+                    val id = value.substringBefore('\t')
+                    val sec = value.substringAfter('\t').toIntOrNull() ?: 0
+                    if (sec > 0) {
+                        known[id]?.let { known[id] = it.copy(durationSec = sec) }
+                        val rack = Tapes.setLength(state.rack, id, sec)
+                        if (rack != state.rack) store.save(rack)
+                        state = state.copy(
+                            rack = rack,
+                            results = Tapes.setLength(state.results, id, sec),
+                            tape = state.tape?.let { if (it.id == id) it.copy(durationSec = sec) else it },
+                        )
+                    }
+                }
                 "SHUFFLE" -> prefs.edit().putBoolean("shuffle", value == "1").apply()
                 "BGPLAY" -> {
                     val on = value == "1"

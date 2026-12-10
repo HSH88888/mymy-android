@@ -1,6 +1,7 @@
 package com.hsh.mytape
 
 import android.content.Context
+import java.util.Locale
 
 /**
  * 내 테이프 랙에 꽂힌 한 장 — 유튜브 영상 한 곡.
@@ -50,6 +51,19 @@ object Tapes {
         val right = rMin + (rMax - rMin) * kotlin.math.sqrt(t)
         return left to right
     }
+
+    /** 곡 길이 — 3:05, 25:00, 1:02:30 (모르면 빈칸) */
+    fun length(sec: Int): String {
+        if (sec <= 0) return ""
+        val h = sec / 3600
+        val m = sec % 3600 / 60
+        val s = sec % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
+    }
+
+    /** 곡 길이를 알게 되면 목록에 적어 둔다 */
+    fun setLength(list: List<Tape>, id: String, sec: Int): List<Tape> =
+        list.map { if (it.id == id) it.copy(durationSec = sec) else it }
 
     /** 라벨 오른쪽에 찍히는 테이프 종류 (우리 것 — 다른 회사 상표를 쓰지 않는다) */
     fun labelCode(index: Int): String = when (index.mod(4)) {

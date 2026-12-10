@@ -18,6 +18,13 @@ class TapesTest {
         assertEquals("99:59", Tapes.counter(100 * 60 * 1000))
     }
 
+    @Test fun lengthLooksLikeAClock() {
+        assertEquals("", Tapes.length(0))
+        assertEquals("3:05", Tapes.length(185))
+        assertEquals("25:00", Tapes.length(1500))
+        assertEquals("1:02:30", Tapes.length(3750))
+    }
+
     @Test fun moveReordersAllOrOnlyInsideTab() {
         fun t(id: String, side: String) = Tape(id, id, "", 0, side = side)
         val rack = listOf(t("a", "A"), t("b", "B"), t("c", "A"), t("d", "B"), t("e", "A"))

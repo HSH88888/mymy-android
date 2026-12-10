@@ -55,6 +55,8 @@ pub struct Deck {
     repeat: bool,
     /// 숫자판에 남은 시간을 보이는지 (숫자판을 누르면 바뀜, 카운터 불이 꺼진다)
     remain: bool,
+    /// 이번 곡 길이를 앱에 알렸는지 (곡마다 한 번)
+    dur_told: bool,
     /// 랜덤 (SHUFFLE 버튼) — 다음 곡을 아직 안 들은 곡 중에서 무작위로
     shuffle: bool,
     /// 랜덤일 때 들은 곡들 (PREV 로 되돌아가기 + 안 들은 곡 고르기)
@@ -443,6 +445,7 @@ impl Deck {
 
     fn load(&mut self, id: &str, now: i64, out: &mut Out) {
         self.last_pos = 0;
+        self.dur_told = false;
         self.listen_paused = false;
         self.resume_if_empty = false;
         self.current = Some(id.to_string());
@@ -602,6 +605,13 @@ impl Deck {
         }
         if ad != self.ad && has_video {
             self.note(now, if ad { "광고 시작" } else { "광고 끝" });
+        }
+        // 곡 길이 — 광고가 아닐 때 처음 안 길이를 한 번 알린다 (목록에 3:05 처럼 적는다)
+        if self.loaded && has_video && !ad && dur > 0 && !self.dur_told {
+            if let Some(id) = self.current.clone() {
+                out.push("DUR", &format!("{}\t{}", id, (dur + 500) / 1000));
+                self.dur_told = true;
+            }
         }
         // 테이프 감기 — 실제로 흐른 만큼 (되감기·빨리감기도 그만큼), 광고는 빼고
         if self.loaded && has_video && !ad {
@@ -999,6 +1009,19 @@ mod tests {
         d.handle(&format!("listen_end\t1\t{}", T0 + 9000));
         let out = d.handle(&format!("results\t1\t2\tB\tB,C\t{}", T0 + 10_000));
         assert!(actions(&out).contains(&"LOAD\tB".to_string()));
+    }
+
+    #[test]
+    fn song_length_is_told_once_and_not_from_ads() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        // 광고 중 길이(30초)는 알리지 않는다
+        let out = d.handle(&format!("poll\t1000\t30000\t1\t1\t1\t{}", T0 + 1000));
+        assert!(!out.contains("DUR"), "{out}");
+        let out = d.handle(&format!("poll\t2000\t185400\t1\t1\t0\t{}", T0 + 2000));
+        assert!(out.lines().any(|l| l == "DUR\tX\t185"), "{out}");
+        let out = d.handle(&format!("poll\t3000\t185400\t1\t1\t0\t{}", T0 + 3000));
+        assert!(!out.contains("DUR"), "한 번만: {out}");
     }
 
     #[test]
