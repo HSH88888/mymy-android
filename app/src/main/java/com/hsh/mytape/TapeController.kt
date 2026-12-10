@@ -71,7 +71,9 @@ class TapeController private constructor(private val app: Context) {
     init {
         val saved = store.load()
         saved.forEach { known[it.id] = it }
-        val last = saved.firstOrNull { it.id == store.lastTapeId() } ?: saved.firstOrNull()
+        val last = saved.firstOrNull { it.id == store.lastTapeId() }
+            ?: store.lastTape()?.also { known[it.id] = it }
+            ?: saved.firstOrNull()
         val offsetMin = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
         val bg = prefs.getBoolean("bg", true)
         PlaybackService.keepOnExit = bg
@@ -371,14 +373,12 @@ class TapeController private constructor(private val app: Context) {
 
     /**
      * Rust 가 고른 테이프를 장착하고 재생기에 싣는다.
-     * 내 테이프에 이미 있는 곡은 그 자리 그대로 (순서는 사용자가 꾹 눌러 바꾼다), 새 곡만 맨 앞에 꽂는다.
+     * 듣기만 해서는 내 테이프에 꽂지 않는다 — 내 테이프는 ☆ 를 눌러 소장한 곡만.
      */
     private fun load(id: String) {
         val tape = known[id] ?: state.rack.firstOrNull { it.id == id } ?: state.results.firstOrNull { it.id == id } ?: return
-        val rack = if (state.rack.any { it.id == id }) state.rack else Tapes.put(state.rack, tape.copy(side = newSide()))
-        store.save(rack)
-        store.rememberLast(tape.id)
-        state = state.copy(tape = tape, rack = rack, listOpen = false, message = null)
+        store.rememberLast(tape)
+        state = state.copy(tape = tape, listOpen = false, message = null)
         engine.play(tape)
         // 곡이 바뀌면 알림 제목도 바꾼다 (장착은 늘 '듣는 중')
         PlaybackService.send(app, tape.title, tape.channel, true)
