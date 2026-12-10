@@ -266,8 +266,8 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
         // 위 시계줄·아래 버튼줄은 FULL SCREEN 건반만 정한다 (가로에서도 억지로 숨기지 않는다)
         SystemBars(hidden = state.fullScreen, fullScreenKey = state.fullScreen)
-        // 세로 고정은 Rust 가 판단 (화면 비율로 길쭉한지 + 그 화면 종류의 PORTRAIT LOCK)
-        Rotation(allow = plan.rotate)
+        // 세로 고정은 Rust 가 판단 (화면 비율로 길쭉한지 + 그 화면 종류의 PORTRAIT LOCK).
+        // 화면 크기가 바뀔 때마다(접기·펼치기) Rust 상태를 다시 읽어 그 화면의 고정 여부를 매번 다시 건다
         LaunchedEffect(plan) { actions.onRefresh() }
         if (plan.side) {
             // 데크(사진)를 화면 높이에 딱 맞추고, 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 붙인다.

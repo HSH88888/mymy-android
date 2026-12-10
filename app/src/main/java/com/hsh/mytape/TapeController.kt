@@ -64,6 +64,9 @@ class TapeController private constructor(private val app: Context) {
     /** ★ 빼기 애니메이션 예약 (곡마다) — 다시 누르면 취소 */
     private val fadeJobs = HashMap<String, List<Runnable>>()
 
+    /** 화면 크기를 한 번이라도 재서 Rust 가 화면 종류를 알게 됐는지 (그 전엔 회전을 건드리지 않는다) */
+    private var layoutSeen = false
+
     /** 테이프 감긴 양 — 껐다 켜도 이어지게 가끔 저장 */
     private var savedTape = 0L
     private var savedSide = "A"
@@ -285,7 +288,10 @@ class TapeController private constructor(private val app: Context) {
         onRepeat = { run(Brain.send("repeat")) },
         onCounter = { run(Brain.send("remain")) },
         onPortraitLock = { run(Brain.send("plock")) },
-        onRefresh = { run(emptyList()) },
+        onRefresh = {
+            layoutSeen = true
+            run(emptyList())
+        },
         onShuffle = { run(Brain.send("shuffle")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
         onClearMessage = { state = state.copy(message = null) },
@@ -323,7 +329,7 @@ class TapeController private constructor(private val app: Context) {
                     .putBoolean("lock_long", value.substringBefore('\t') == "1")
                     .putBoolean("lock_square", value.substringAfter('\t') == "1")
                     .apply()
-                "ROTATE" -> host?.applyRotation(value == "1")
+                "ROTATE" -> Unit // 아래에서 상태(portraitLock)로 매번 다시 건다
                 "DUR" -> {
                     // 곡 길이를 알았다 — 내 테이프·검색 결과에 적어 둔다
                     val id = value.substringBefore('\t')
@@ -363,6 +369,9 @@ class TapeController private constructor(private val app: Context) {
             shownMs = s.shownMs,
             portraitLock = s.portraitLock,
         )
+        // 화면 회전 — 값이 바뀔 때만이 아니라 매번 지금 화면 종류의 설정을 다시 건다
+        // (예전엔 바뀔 때만 걸어서, 바깥 화면에서 푼 게 안쪽 화면까지 따라갔다)
+        if (layoutSeen) host?.applyRotation(!s.portraitLock)
         val side = if (s.sideB) "B" else "A"
         if (side != savedSide || kotlin.math.abs(s.tapeMs - savedTape) >= 10_000) {
             savedTape = s.tapeMs
