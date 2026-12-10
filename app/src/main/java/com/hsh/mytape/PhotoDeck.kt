@@ -283,7 +283,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                         .padding(start = 6.dp),
                 ) {
                     Box(
-                        Modifier.fillMaxWidth().height(54.dp).drawBehind { metalPlate(images) },
+                        Modifier.fillMaxWidth().height(54.dp).drawBehind { metalPlate(images, even = true) },
                         contentAlignment = Alignment.Center,
                     ) {
                         // 가로에서는 랙이 늘 펼쳐져 있으니 ▲▼ 없이
@@ -896,22 +896,26 @@ private fun PressKey(modifier: Modifier, radiusUnits: Float, pxPerUnit: Float, o
 }
 
 /** 랙 머리의 금속 판 — 카세트 바탕과 같은 브러시드 금속 + 안쪽 홈 테두리 + 양쪽 나사 */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.metalPlate(images: DeckImages) {
-    val img = images.metal
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.metalPlate(images: DeckImages, even: Boolean = false) {
+    // even: 펼친 가로 — 양끝이 검지 않은 고른 금속 결, 맨 위 밝은 선 없이
+    val img = if (even) images.metalEven else images.metal
     val w = size.width
     val th = img.height * w / img.width
-    var y = 0f
-    var flip = false
-    while (y < size.height) {
-        withTransform({ if (flip) scale(1f, -1f, pivot = Offset(w / 2, y + th / 2)) }) {
-            drawImage(img, dstOffset = IntOffset(0, y.roundToInt()), dstSize = IntSize(w.roundToInt(), th.roundToInt() + 1), filterQuality = FilterQuality.High)
+    // 판 밖으로 넘쳐 그려지지 않게 판 안만
+    clipRect(0f, 0f, size.width, size.height) {
+        var y = 0f
+        var flip = false
+        while (y < size.height) {
+            withTransform({ if (flip) scale(1f, -1f, pivot = Offset(w / 2, y + th / 2)) }) {
+                drawImage(img, dstOffset = IntOffset(0, y.roundToInt()), dstSize = IntSize(w.roundToInt(), th.roundToInt() + 1), filterQuality = FilterQuality.High)
+            }
+            y += th
+            flip = !flip
         }
-        y += th
-        flip = !flip
     }
     drawRect(Color.Black.copy(alpha = 0.15f))
-    // 윗모서리 빛
-    drawLine(Color(0xFF78736C), Offset(0f, 0.5f), Offset(w, 0.5f), 1.dp.toPx())
+    // 윗모서리 빛 (접은 화면의 끌어 올리는 랙 모서리)
+    if (!even) drawLine(Color(0xFF78736C), Offset(0f, 0.5f), Offset(w, 0.5f), 1.dp.toPx())
     // 안쪽 홈 테두리 (위아래 여백 같게)
     val inset = 6.dp.toPx()
     val side = 4.dp.toPx()

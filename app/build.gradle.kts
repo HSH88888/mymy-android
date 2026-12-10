@@ -12,8 +12,8 @@ android {
         applicationId = "com.hsh.mytape"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "1.8.4"
+        versionCode = 25
+        versionName = "1.8.5"
         resourceConfigurations += listOf("ko", "en")
         // 판단 엔진(.so)은 폰(arm64)에만 싣는다 — 다른 CPU 에서는 Kotlin 대신이 돈다
         // 폰은 arm64, 자동 빌드의 가상 폰(에뮬레이터) 시뮬레이션은 x86_64
