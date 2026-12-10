@@ -42,6 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -103,7 +107,8 @@ private val KEYS = Band(1168f, 1482f)
 private class Spot(val x: Float, val y: Float, val w: Float, val h: Float)
 
 private val TITLE = Spot(318f, 452f, 336f, 50f)
-private val SEARCH_TEXT = Spot(172f, 168f, 560f, 56f)
+private val SEARCH_PILL = Spot(56f, 146f, 724f, 98f)   // 돋보기~마이크 앞까지 — 어디를 눌러도 자판이 열린다
+private val SEARCH_TEXT = Spot(168f, 150f, 562f, 90f)
 private val SEARCH_ICON = Spot(78f, 150f, 82f, 90f)
 private val CLEAR_X = Spot(732f, 168f, 50f, 56f)
 private val MIC = Spot(782f, 146f, 76f, 98f)
@@ -288,6 +293,20 @@ private fun PhotoBand(
         .size(with(density) { (s.w * pxPerUnit).toDp() }, with(density) { (s.h * pxPerUnit).toDp() })
     fun units(u: Float) = with(density) { (u * pxPerUnit).toSp() }
 
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    fun openKeyboard() {
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+    }
+    fun submit() {
+        actions.onSearch()
+        // 자판을 닫아야 아래에서 올라오는 검색 결과가 가려지지 않는다
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
+
     Box(Modifier.width(width).height(height)) {
         // 바탕 사진 + 릴 + LED
         Canvas(Modifier.fillMaxSize()) {
@@ -349,6 +368,8 @@ private fun PhotoBand(
 
         // 검색창
         if (inBand(SEARCH_TEXT)) {
+            // 검색창 전체(글자 줄 바깥 여백 포함)를 누르면 자판이 열린다
+            Box(Modifier.at(SEARCH_PILL).tap { openKeyboard() })
             Box(Modifier.at(SEARCH_TEXT), contentAlignment = Alignment.CenterStart) {
                 BasicTextField(
                     value = query,
@@ -357,10 +378,10 @@ private fun PhotoBand(
                     textStyle = TextStyle(color = Palette.text, fontSize = units(30f)),
                     cursorBrush = SolidColor(Palette.amber),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { actions.onSearch() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    modifier = Modifier.fillMaxSize().focusRequester(focus),
                     decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
                                 Text(
                                     when {
@@ -378,7 +399,8 @@ private fun PhotoBand(
                     },
                 )
             }
-            Box(Modifier.at(SEARCH_ICON).tap { actions.onSearch() })
+            // 돋보기: 비어 있으면 자판 열기, 글자가 있으면 검색
+            Box(Modifier.at(SEARCH_ICON).tap { if (query.isBlank()) openKeyboard() else submit() })
             if (query.isNotEmpty()) {
                 Box(Modifier.at(CLEAR_X).tap { actions.onQuery("") }, contentAlignment = Alignment.Center) {
                     Text("✕", color = Color(0xFF8A857D), fontSize = units(24f))

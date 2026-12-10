@@ -12,8 +12,8 @@ android {
         applicationId = "com.hsh.mytape"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
         resourceConfigurations += listOf("ko", "en")
         // 판단 엔진(.so)은 폰(arm64)에만 싣는다 — 다른 CPU 에서는 Kotlin 대신이 돈다
         ndk { abiFilters += listOf("arm64-v8a") }
