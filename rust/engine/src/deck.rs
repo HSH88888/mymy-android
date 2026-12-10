@@ -145,6 +145,15 @@ impl Deck {
                     }
                 }
             }
+            // queue \t 목록(id,id) \t now — 내 테이프 순서를 바꿨다. 지금 곡이 들어 있으면 이 순서로 앞뒤 곡을 고른다
+            "queue" => {
+                let q = ids(parts.get(1));
+                if let Some(cur) = self.current.clone() {
+                    if q.contains(&cur) {
+                        self.queue = q;
+                    }
+                }
+            }
             // play \t id \t 목록(id,id) \t now — 사용자가 테이프를 골랐다
             "play" => {
                 let id = parts.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
@@ -977,6 +986,16 @@ mod tests {
         d.handle(&format!("listen_end\t1\t{}", T0 + 9000));
         let out = d.handle(&format!("results\t1\t2\tB\tB,C\t{}", T0 + 10_000));
         assert!(actions(&out).contains(&"LOAD\tB".to_string()));
+    }
+
+    #[test]
+    fn reordered_rack_changes_next_song() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tB\tA,B,C\t{T0}"));
+        // 원래 순서면 B 다음은 C — 순서를 C,B,A 로 바꾸면 B 다음은 A
+        d.handle(&format!("queue\tC,B,A\t{}", T0 + 10));
+        let out = d.handle(&format!("next\t{}", T0 + 20));
+        assert!(out.lines().any(|l| l == "LOAD\tA"), "{out}");
     }
 
     #[test]

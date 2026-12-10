@@ -1,6 +1,25 @@
 package com.hsh.mytape
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.launch
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -128,6 +147,8 @@ data class TapeActions(
     val onClearMessage: () -> Unit = {},
     /** 별 — 내 테이프에 꽂기/빼기 */
     val onStar: (Tape) -> Unit = {},
+    /** 내 테이프 순서 바꾸기 — (곡 id, 지금 보이는 목록에서 옮길 자리) */
+    val onMove: (String, Int) -> Unit = { _, _ -> },
     /** 내 테이프 탭 고르기 ("" = 전체) */
     val onTab: (String) -> Unit = {},
     /** 곡의 플레이리스트 글자 정하기 (A~G) */
@@ -826,7 +847,40 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier,
                 }
             },
     ) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)) {
+        val scroll = rememberScrollState()
+        val density = LocalDensity.current
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        // 꾹 눌러 옮기기 — 줄 한 칸(테이프 46dp + 선반 9dp)
+        val pitch = with(density) { 55.dp.toPx() }
+        val drag = remember { RackDrag() }
+        val shelfNow by androidx.compose.runtime.rememberUpdatedState(Tapes.filter(state.rack, state.tab))
+        // 끌다가 목록 위·아래 끝에 가까이 가면 저절로 넘긴다
+        LaunchedEffect(drag.id) {
+            if (drag.id == null) return@LaunchedEffect
+            val edge = with(density) { 56.dp.toPx() }
+            while (drag.id != null) {
+                val y = drag.fingerY
+                val speed = when {
+                    y < drag.viewTop + edge -> -14f * (1f - ((y - drag.viewTop) / edge).coerceIn(0f, 1f))
+                    y > drag.viewBottom - edge -> 14f * (1f - ((drag.viewBottom - y) / edge).coerceIn(0f, 1f))
+                    else -> 0f
+                }
+                if (speed != 0f) drag.offset += scroll.scrollBy(speed)
+                withFrameNanos { }
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { c ->
+                    val r = c.boundsInRoot()
+                    drag.viewTop = r.top
+                    drag.viewBottom = r.bottom
+                }
+                .verticalScroll(scroll)
+                .padding(10.dp),
+        ) {
             if (state.searching) {
                 ShelfLabel("검색 중…")
                 Spacer(Modifier.height(8.dp))
@@ -853,15 +907,83 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier,
                     ShelfLabel(if (state.tab.isEmpty()) "내 테이프 · ${state.rack.size}" else "내 테이프 ${state.tab} · $shown")
                 }
                 Spacer(Modifier.height(7.dp))
-                Tapes.filter(state.rack, state.tab).forEachIndexed { i, t ->
+                val shelf = Tapes.filter(state.rack, state.tab)
+                val from = shelf.indexOfFirst { it.id == drag.id }
+                val target = if (from < 0) -1 else (from + (drag.offset / pitch).let { kotlin.math.round(it).toInt() }).coerceIn(0, shelf.size - 1)
+                shelf.forEachIndexed { i, t ->
                     key(t.id) {
+                        val dragging = t.id == drag.id
+                        // 끌고 있는 테이프가 지나가면 다른 테이프들이 한 칸씩 비켜 준다
+                        val shift = when {
+                            from < 0 || dragging -> 0f
+                            from < target && i in (from + 1)..target -> -pitch
+                            from > target && i in target until from -> pitch
+                            else -> 0f
+                        }
+                        val shiftAnim by animateFloatAsState(
+                            shift,
+                            if (drag.id == null) androidx.compose.animation.core.snap() else tween(160),
+                            label = "shift",
+                        )
+                        val lift by animateFloatAsState(if (dragging) 1f else 0f, tween(if (dragging) 180 else 140), label = "lift")
                         // ★ 를 빼면: 0.5초 동안 색이 빠지고 → 줄이 접히며 아래 줄이 올라온다
                         AnimatedVisibility(
                             visible = t.id !in state.collapsing,
                             enter = EnterTransition.None,
                             exit = shrinkVertically(tween(300)) + fadeOut(tween(300)),
+                            modifier = Modifier.zIndex(if (dragging || lift > 0f) 1f else 0f),
                         ) {
-                            Column {
+                            Column(
+                                Modifier
+                                    .graphicsLayer {
+                                        translationY = when {
+                                            dragging -> drag.offset - with(density) { 4.dp.toPx() } * lift
+                                            t.id == drag.settleId -> drag.settle.value
+                                            else -> shiftAnim
+                                        }
+                                        val s = 1f + 0.04f * lift
+                                        scaleX = s
+                                        scaleY = s
+                                        shadowElevation = with(density) { 16.dp.toPx() } * lift
+                                        shape = RoundedCornerShape(4.dp)
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        // 꾹 누르는 동안 손가락 둘레에 주황 고리가 1초 동안 찬다
+                                        if (drag.pressId == t.id && drag.press.value > 0.12f) {
+                                            val r = 24.dp.toPx()
+                                            drawArc(
+                                                Palette.amber,
+                                                -90f, 360f * drag.press.value, false,
+                                                topLeft = Offset(drag.pressAt.x - r, drag.pressAt.y - r),
+                                                size = Size(2 * r, 2 * r),
+                                                style = Stroke(4.dp.toPx(), cap = StrokeCap.Round),
+                                            )
+                                        }
+                                    }
+                                    .onGloballyPositioned { c ->
+                                        if (!dragging) drag.rowTops[t.id] = c.positionInRoot().y
+                                    }
+                                    .pointerInput(t.id) {
+                                        reorderGesture(t.id, drag, scope, haptic) { id ->
+                                            // 놓은 자리로 — 지금 보이는 목록에서 몇 번째인지
+                                            val list = shelfNow
+                                            val f = list.indexOfFirst { it.id == id }
+                                            if (f >= 0) {
+                                                val to = (f + kotlin.math.round(drag.offset / pitch).toInt()).coerceIn(0, list.size - 1)
+                                                // 놓은 곳과 새 칸 사이 차이만큼 부드럽게 붙인다
+                                                val rest = drag.offset - (to - f) * pitch
+                                                drag.settleId = id
+                                                scope.launch {
+                                                    drag.settle.snapTo(rest)
+                                                    drag.settle.animateTo(0f, tween(150))
+                                                    drag.settleId = null
+                                                }
+                                                if (to != f) actions.onMove(id, to)
+                                            }
+                                        }
+                                    },
+                            ) {
                                 TapeRow(
                                     t, i + 1, selected = t.id == state.tape?.id, onTap = { actions.onPick(t) }, onLong = { actions.onRemove(t) },
                                     starred = t.id !in state.fading, onStar = { actions.onStar(t) },
@@ -943,7 +1065,9 @@ private fun TapeRow(
 ) {
     // ★ 를 빼는 중 — 0.5초 동안 라벨 색이 빠진다
     val fade by animateFloatAsState(if (fading) 1f else 0f, tween(500), label = "fade")
-    val label = lerp(labelColors[index.mod(labelColors.size)], Color(0xFF2C2925), fade * 0.85f)
+    // 라벨 색은 곡마다 정해진 색 — 순서를 바꿔도 그 테이프 색 그대로
+    val colorKey = tape.id.hashCode() and 0x7fffffff
+    val label = lerp(labelColors[colorKey.mod(labelColors.size)], Color(0xFF2C2925), fade * 0.85f)
     val dark = label.red * 0.299f + label.green * 0.587f + label.blue * 0.114f < 0.55f
     val ink = if (dark) Color(0xFFF2E9D4) else Palette.ink
     Row(
@@ -1000,7 +1124,7 @@ private fun TapeRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    Tapes.labelCode(index),
+                    Tapes.labelCode(colorKey),
                     color = Palette.labelCream.copy(alpha = 0.92f),
                     fontSize = 7.sp,
                     letterSpacing = 0.6.sp,
@@ -1159,3 +1283,95 @@ fun shortTitle(title: String, max: Int = 60): String {
 
 /** 오늘 날짜 — 확인용 (미리보기에서만 씀) */
 fun todayStamp(): String = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(java.util.Date())
+
+
+// ------------------------------------------------------------------ 내 테이프 순서 바꾸기
+
+/** 꾹 눌러 옮기는 중인 상태 (목록 하나에 하나) */
+internal class RackDrag {
+    /** 들어 올려 끌고 있는 곡 */
+    var id by mutableStateOf<String?>(null)
+    /** 처음 자리에서 얼마나 내려갔는지 (px) */
+    var offset by mutableFloatStateOf(0f)
+    /** 손가락 화면 높이 (끝에서 저절로 넘기기용) */
+    var fingerY by mutableFloatStateOf(0f)
+    var viewTop = 0f
+    var viewBottom = Float.MAX_VALUE
+    /** 꾹 누르고 있는 곡과 손가락 자리, 고리 차오름 (0~1) */
+    var pressId by mutableStateOf<String?>(null)
+    var pressAt by mutableStateOf(Offset.Zero)
+    val press = Animatable(0f)
+    /** 놓은 뒤 새 칸에 부드럽게 붙는 곡 */
+    var settleId by mutableStateOf<String?>(null)
+    val settle = Animatable(0f)
+    val rowTops = HashMap<String, Float>()
+}
+
+/** 꾹 누르기까지 걸리는 시간 */
+private const val HOLD_MS = 1000L
+
+/**
+ * 한 번 누르면 재생(원래 누르기), 1초 꾹 누르면 테이프가 살짝 튀어나오고 끌어서 자리를 옮긴다.
+ * 1초 안에 손가락을 움직이면 목록 넘기기로 보고 그만둔다.
+ */
+private suspend fun PointerInputScope.reorderGesture(
+    id: String,
+    drag: RackDrag,
+    scope: CoroutineScope,
+    haptic: HapticFeedback,
+    onDrop: (String) -> Unit,
+) {
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        drag.pressId = id
+        drag.pressAt = down.position
+        val fill = scope.launch {
+            drag.press.snapTo(0f)
+            drag.press.animateTo(1f, tween(HOLD_MS.toInt(), easing = LinearEasing))
+        }
+        val gaveUp: Boolean? = withTimeoutOrNull(HOLD_MS) {
+            var stop = false
+            while (!stop) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id }
+                if (c == null || !c.pressed || c.isConsumed || (c.position - down.position).getDistance() > slop) stop = true
+            }
+            true
+        }
+        fill.cancel()
+        if (gaveUp == true) {
+            drag.pressId = null
+            scope.launch { drag.press.snapTo(0f) }
+            return@awaitEachGesture
+        }
+        // 1초 — 테이프를 들어 올린다
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        drag.pressId = null
+        scope.launch { drag.press.snapTo(0f) }
+        val top = drag.rowTops[id] ?: 0f
+        var moved = 0f
+        drag.offset = 0f
+        drag.fingerY = top + down.position.y
+        drag.id = id
+        try {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed) {
+                    c.consume()
+                    break
+                }
+                val dy = c.positionChange().y
+                moved += dy
+                drag.offset += dy
+                drag.fingerY = top + down.position.y + moved
+                c.consume()
+            }
+        } finally {
+            onDrop(id)
+            drag.id = null
+            drag.offset = 0f
+        }
+    }
+}

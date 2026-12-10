@@ -18,6 +18,17 @@ class TapesTest {
         assertEquals("99:59", Tapes.counter(100 * 60 * 1000))
     }
 
+    @Test fun moveReordersAllOrOnlyInsideTab() {
+        fun t(id: String, side: String) = Tape(id, id, "", 0, side = side)
+        val rack = listOf(t("a", "A"), t("b", "B"), t("c", "A"), t("d", "B"), t("e", "A"))
+        // 전체: e 를 맨 위로
+        assertEquals("eabcd", Tapes.move(rack, "", "e", 0).joinToString("") { it.id })
+        // A 탭: e 를 A 곡들 중 맨 위로 — B 곡(b, d)의 자리는 그대로
+        assertEquals("ebadc", Tapes.move(rack, "A", "e", 0).joinToString("") { it.id })
+        // 없는 곡은 그대로
+        assertEquals(rack, Tapes.move(rack, "", "zz", 0))
+    }
+
     @Test fun progressIsClamped() {
         assertEquals(0f, Tapes.progress(0, 1000), 0.001f)
         assertEquals(0.5f, Tapes.progress(500, 1000), 0.001f)

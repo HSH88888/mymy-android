@@ -190,6 +190,8 @@ private val KEY_SPOTS = listOf(
 private class DeckImages(
     val base: ImageBitmap,
     val metal: ImageBitmap,
+    /** 펼친 가로 바탕 — 데크와 같은 밝기의 고른 금속 결 */
+    val metalEven: ImageBitmap,
     val hubs: List<ImageBitmap>,
     val pack: ImageBitmap,
     val glass: ImageBitmap,
@@ -201,6 +203,7 @@ private class DeckImages(
 private fun rememberDeckImages(): DeckImages {
     val base = ImageBitmap.imageResource(R.drawable.deck_base)
     val metal = ImageBitmap.imageResource(R.drawable.metal_tile)
+    val metalEven = ImageBitmap.imageResource(R.drawable.metal_even)
     val hubL = ImageBitmap.imageResource(R.drawable.hub_l)
     val hubR = ImageBitmap.imageResource(R.drawable.hub_r)
     val pack = ImageBitmap.imageResource(R.drawable.pack)
@@ -213,17 +216,17 @@ private fun rememberDeckImages(): DeckImages {
     val ff = ImageBitmap.imageResource(R.drawable.lit_ff)
     return remember(base) {
         DeckImages(
-            base, metal, listOf(hubL, hubR), pack, glass, badgeB,
+            base, metal, metalEven, listOf(hubL, hubR), pack, glass, badgeB,
             mapOf(KeyId.REW to rew, KeyId.PLAY to play, KeyId.PAUSE to pause, KeyId.STOP to stop, KeyId.FF to ff),
         )
     }
 }
 
 /** 사진과 같은 브러시드 메탈로 빈 곳을 채운다 — 사진 맨 위 결을 화면 폭에 맞춰 늘이고, 위아래로 뒤집어 가며 잇는다 */
-private fun Modifier.photoMetal(images: DeckImages): Modifier = this
+private fun Modifier.photoMetal(images: DeckImages, even: Boolean = false): Modifier = this
     .background(Color(0xFF151619))
     .drawBehind {
-        val img = images.metal
+        val img = if (even) images.metalEven else images.metal
         val w = size.width
         val h = img.height * w / img.width
         var y = 0f
@@ -262,9 +265,10 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
         // 펼친 가로 — 위 시계줄·아래 버튼줄을 숨겨 위아래 빈 곳 없이 (가장자리를 밀면 잠깐 보인다)
         SystemBars(hidden = plan.side || state.fullScreen, fullScreenKey = state.fullScreen)
         if (plan.side) {
-            // 데크(사진) 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 틈 없이 붙인다
-            val w = min(plan.photoW, maxHeight.value * PHOTO_W / units).dp
-            Row(Modifier.fillMaxSize()) {
+            // 데크(사진)를 화면 높이에 딱 맞추고, 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 붙인다.
+            // 바탕은 전부 데크와 같은 금속 결 — 이음매·빈 곳이 보이지 않게
+            val w = min(maxHeight.value * PHOTO_W / units, maxWidth.value * 0.62f).dp
+            Row(Modifier.fillMaxSize().photoMetal(images, even = true)) {
                 Column(
                     Modifier.fillMaxHeight().width(w),
                     verticalArrangement = Arrangement.Center,
@@ -276,7 +280,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                     Modifier
                         .fillMaxHeight()
                         .weight(1f)
-                        .background(Brush.verticalGradient(listOf(Color(0xFF26231F), Color(0xFF15120E)))),
+                        .padding(start = 6.dp),
                 ) {
                     Box(
                         Modifier.fillMaxWidth().height(54.dp).drawBehind { metalPlate(images) },

@@ -210,6 +210,13 @@ class TapeController private constructor(private val app: Context) {
             known[tape.id] = tape
             run(Brain.send("play", tape.id, queue.joinToString(",") { it.id }))
         },
+        onMove = { id, to ->
+            val rack = Tapes.move(state.rack, state.tab, id, to)
+            store.save(rack)
+            state = state.copy(rack = rack)
+            // 지금 듣는 곡이 내 테이프에 있으면 앞뒤 곡도 이 순서로
+            run(Brain.send("queue", shelf().joinToString(",") { it.id }))
+        },
         onStar = { tape ->
             known[tape.id] = tape
             val inRack = state.rack.any { it.id == tape.id } && tape.id !in state.fading
@@ -331,10 +338,13 @@ class TapeController private constructor(private val app: Context) {
         }
     }
 
-    /** Rust 가 고른 테이프를 장착 — 랙 맨 앞에 꽂고 재생기에 싣는다 */
+    /**
+     * Rust 가 고른 테이프를 장착하고 재생기에 싣는다.
+     * 내 테이프에 이미 있는 곡은 그 자리 그대로 (순서는 사용자가 꾹 눌러 바꾼다), 새 곡만 맨 앞에 꽂는다.
+     */
     private fun load(id: String) {
         val tape = known[id] ?: state.rack.firstOrNull { it.id == id } ?: state.results.firstOrNull { it.id == id } ?: return
-        val rack = Tapes.put(state.rack, tape.copy(side = newSide()))
+        val rack = if (state.rack.any { it.id == id }) state.rack else Tapes.put(state.rack, tape.copy(side = newSide()))
         store.save(rack)
         store.rememberLast(tape.id)
         state = state.copy(tape = tape, rack = rack, listOpen = false, message = null)

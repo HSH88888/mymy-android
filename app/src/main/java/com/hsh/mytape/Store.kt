@@ -79,6 +79,21 @@ object Tapes {
         return (listOf(t) + rest).take(max)
     }
 
+    /**
+     * 내 테이프 순서 바꾸기 — [tab] 으로 거른 목록에서 [id] 를 [to] 번째로 옮긴다.
+     * 탭을 보고 있으면 그 탭 곡들끼리만 자리를 바꾸고, 다른 곡들의 자리는 그대로 둔다.
+     */
+    fun move(list: List<Tape>, tab: String, id: String, to: Int): List<Tape> {
+        val shown = filter(list, tab).toMutableList()
+        val from = shown.indexOfFirst { it.id == id }
+        if (from < 0) return list
+        val t = shown.removeAt(from)
+        shown.add(to.coerceIn(0, shown.size), t)
+        if (tab.isEmpty()) return shown
+        val next = shown.iterator()
+        return list.map { if (it.side == tab) next.next() else it }
+    }
+
     /** 곡의 플레이리스트 글자 바꾸기 (자리는 그대로) */
     fun setSide(list: List<Tape>, id: String, side: String): List<Tape> =
         list.map { if (it.id == id) it.copy(side = side) else it }
