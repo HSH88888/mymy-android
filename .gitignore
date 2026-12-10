@@ -1,0 +1,14 @@
+# 빌드 산출물
+build/
+app/build/
+/target/
+rust/target/
+build-tmp/
+.gradle/
+local.properties
+*.log
+hs_err_pid*.log
+replay_pid*.log
+# 서명 키는 저장소에 올리지 않는다 (APK 는 미리 만든 뒤 따로 전달)
+app/mytape.keystore
+.attach_pid*
