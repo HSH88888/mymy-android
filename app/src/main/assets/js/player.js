@@ -52,6 +52,31 @@
     return best;
   }
 
+  // 유튜브 재생기 자체 명령(playVideo·pauseVideo·unMute) — 영상을 직접 건드리면 유튜브와 다툰다
+  function api() {
+    var p = document.getElementById('movie_player');
+    return (p && typeof p.playVideo === 'function') ? p : null;
+  }
+  function doPlay(v) {
+    var p = api();
+    if (p) { try { p.playVideo(); return; } catch (e) {} }
+    if (v) { try { var r = v.play(); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
+  }
+  function doPause(v) {
+    var p = api();
+    if (p && typeof p.pauseVideo === 'function') { try { p.pauseVideo(); return; } catch (e) {} }
+    if (v) { try { v.pause(); } catch (e) {} }
+  }
+
+  // 다툼 감지 — 우리가 튼 뒤 짧은 사이에 멈춤이 되풀이되면 잠깐 물러선다
+  var forcedAt = 0;          // 우리가 마지막으로 억지로 튼 때
+  var fightPauses = [];      // 억지로 튼 직후 생긴 멈춤들
+  var backoffUntil = 0;
+  // 소리 켜기는 곡마다 몇 번만, 사이를 두고
+  var unmuteFor = '';
+  var unmuteTries = 0;
+  var unmuteAt = 0;
+
   function shown(el) {
     if (!el) return false;
     var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
@@ -111,17 +136,6 @@
     }
   }
 
-  function unmuteButton() {
-    var els = document.querySelectorAll('.ytp-unmute, button[aria-label], [role="button"][aria-label]');
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      var label = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '');
-      var isUnmute = (el.classList && el.classList.contains('ytp-unmute')) ||
-        /음소거\s*해제|unmute|ミュート解除/i.test(label);
-      if (isUnmute && shown(el)) return el;
-    }
-    return null;
-  }
 
   // 유튜브의 "동영상이 일시중지되었습니다. 계속 시청하시겠습니까?" 창 — 있으면 '예'를 누른다
   var STILL_RE = /(계속\s*시청|시청을\s*계속|일시\s*중지되었|continue\s*watching|still\s*watching|video\s*paused|視聴を続け)/i;
@@ -162,7 +176,18 @@
       v.__mtEndedHook = true;
       ['pause', 'play', 'waiting', 'stalled', 'emptied', 'error', 'loadstart'].forEach(function (type) {
         v.addEventListener(type, function () {
-          var msg = '영상 ' + type + ' t=' + Math.round(v.currentTime || 0) + ' ad=' + (adShowing() ? 1 : 0);
+          var msg = '영상 ' + type + ' t=' + Math.round(v.currentTime || 0) + ' ad=' + (adShowing() ? 1 : 0) +
+            ' 음소거=' + (v.muted ? 1 : 0) + (type === 'pause' && wantPlay ? ' (듣는 중인데 멈춤)' : '');
+          if (type === 'pause' && wantPlay && Date.now() - forcedAt < 1500) {
+            var now = Date.now();
+            fightPauses.push(now);
+            fightPauses = fightPauses.filter(function (x) { return now - x < 5000; });
+            if (fightPauses.length >= 3 && now > backoffUntil) {
+              backoffUntil = now + 4000;
+              fightPauses = [];
+              log('재생기와 다툼 감지 — 4초 물러섬');
+            }
+          }
           if (type === 'error' && v.error) msg += ' code=' + v.error.code;
           log(msg);
         });
@@ -182,16 +207,26 @@
       }
       lastContentT = v.currentTime || lastContentT;
     }
-    if (wantPlay && v.paused && !v.ended) {
+    var now = Date.now();
+    if (wantPlay && v.paused && !v.ended && now > backoffUntil && now - forcedAt > 900) {
       stillWatching();
-      try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      forcedAt = now;
+      doPlay(v);
     }
-    // 유튜브가 음소거로 틀었으면 소리를 되살린다 (사용자가 직접 소리를 건드리면 그대로 둔다)
-    if (!userMuted && (v.muted || v.volume === 0)) {
-      var b = unmuteButton();
-      if (b) { try { b.click(); } catch (e) {} }
-      try { v.muted = false; } catch (e) {}
-      try { if (v.volume === 0) v.volume = 1; } catch (e) {}
+    // 유튜브가 음소거로 틀었으면 소리를 켠다 — 버튼은 누르지 않고 재생기 명령으로, 곡마다 3번까지 2초 간격
+    var id = videoId();
+    if (id !== unmuteFor) { unmuteFor = id; unmuteTries = 0; }
+    if (!userMuted && !v.paused && (v.muted || v.volume === 0) && unmuteTries < 3 && now - unmuteAt > 2000) {
+      unmuteTries++;
+      unmuteAt = now;
+      log('소리 켜기 ' + unmuteTries + '번째');
+      var p = api();
+      if (p && typeof p.unMute === 'function') {
+        try { p.unMute(); if (typeof p.setVolume === 'function') p.setVolume(100); } catch (e) {}
+      } else {
+        try { v.muted = false; } catch (e) {}
+        try { if (v.volume === 0) v.volume = 1; } catch (e) {}
+      }
     }
   }
 
@@ -235,12 +270,14 @@
     var v = video();
     if (cmd === 'play') {
       wantPlay = true;
-      if (v) { try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+      backoffUntil = 0;
+      forcedAt = Date.now();
+      doPlay(v);
       return 'ok';
     }
     if (cmd === 'pause') {
       wantPlay = false;
-      if (v) { try { v.pause(); } catch (e) {} }
+      doPause(v);
       return 'ok';
     }
     if (!v) return 'novideo';

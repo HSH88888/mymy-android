@@ -24,6 +24,8 @@ const END_SLACK_MS: i64 = 5_000;
 const JUST_STARTED_MS: i64 = 5_000;
 /// 영상이 이만큼 안 잡히면 알린다
 const NO_VIDEO_MS: i64 = 15_000;
+/// PREV 를 눌렀을 때 이만큼 넘게 들었으면 이전 곡이 아니라 지금 곡 처음으로
+const PREV_RESTART_MS: i64 = 3_000;
 
 #[derive(Debug, Default)]
 pub struct Deck {
@@ -171,6 +173,42 @@ impl Deck {
                 }
             }
             "reset" => self.counter_base = self.pos,
+            // prev — 3초 넘게 들었으면 지금 곡 처음으로, 아니면 이전 곡
+            "prev" => {
+                if self.loaded {
+                    let current = self.current.clone().unwrap_or_default();
+                    if self.pos > PREV_RESTART_MS || self.queue.len() <= 1 {
+                        self.note(now, "PREV — 지금 곡 처음으로");
+                        self.restart(&mut out);
+                    } else if let Some(prev) = prev_in(&self.queue, &current) {
+                        self.note(now, "PREV — 이전 곡");
+                        self.load(&prev, now, &mut out);
+                    }
+                }
+            }
+            // next — 다음 곡 (한 장이면 처음부터)
+            "next" => {
+                if self.loaded {
+                    let current = self.current.clone().unwrap_or_default();
+                    match next_in(&self.queue, &current) {
+                        Some(n) if n != current => {
+                            self.note(now, "NEXT — 다음 곡");
+                            self.load(&n, now, &mut out);
+                        }
+                        _ => {
+                            self.note(now, "NEXT — 한 장뿐, 처음부터");
+                            self.restart(&mut out);
+                        }
+                    }
+                }
+            }
+            // layout \t 폭dp \t 높이dp — 화면 비율에 맞는 배치를 고른다 (상태는 건드리지 않음)
+            "layout" => {
+                let w = num(parts.get(1)) as f32;
+                let h = num(parts.get(2)) as f32;
+                let l = crate::layout::choose(w, h);
+                out.push("LAYOUT", &l.encode());
+            }
             // poll \t 위치ms \t 길이ms \t 재생중 \t 영상있음 \t 광고 \t now
             "poll" => self.poll(&parts, now, &mut out),
             // ended \t now — 재생기가 '곡 끝'을 알렸다
@@ -322,6 +360,15 @@ impl Deck {
         }
     }
 
+    fn restart(&mut self, out: &mut Out) {
+        out.push("SEEKTO", "0");
+        out.push("JS", "play");
+        self.pos = 0;
+        self.counter_base = 0;
+        self.want = true;
+        self.sync_service(out);
+    }
+
     /// 화면이 보여 줄 테이프만 바꾼다(장착하지 않음) — 앱을 처음 열었을 때 마지막 테이프
     pub fn select(&mut self, id: &str) {
         if !self.loaded {
@@ -438,6 +485,18 @@ pub fn next_in(queue: &[String], current: &str) -> Option<String> {
     }
     match queue.iter().position(|x| x == current) {
         Some(i) => Some(queue[(i + 1) % queue.len()].clone()),
+        None => Some(queue[0].clone()),
+    }
+}
+
+/// 재생 목록에서 이전 장 — 첫 장이면 마지막 장으로
+pub fn prev_in(queue: &[String], current: &str) -> Option<String> {
+    if queue.is_empty() {
+        return None;
+    }
+    match queue.iter().position(|x| x == current) {
+        Some(0) => queue.last().cloned(),
+        Some(i) => Some(queue[i - 1].clone()),
         None => Some(queue[0].clone()),
     }
 }
@@ -613,6 +672,32 @@ mod tests {
         d.handle(&format!("log\t페이지 시작\t{T0}"));
         let out = d.handle("logdump\t0");
         assert!(out.contains("페이지 시작"));
+    }
+
+    #[test]
+    fn prev_restarts_after_3s_else_previous() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tBBB\tAAA,BBB,CCC\t{T0}"));
+        d.handle(&format!("poll\t60000\t200000\t1\t1\t0\t{}", T0 + 60_000));
+        let out = d.handle(&format!("prev\t{}", T0 + 61_000));
+        assert!(actions(&out).contains(&"SEEKTO\t0".to_string()));
+        d.handle(&format!("poll\t1000\t200000\t1\t1\t0\t{}", T0 + 62_000));
+        let out = d.handle(&format!("prev\t{}", T0 + 62_500));
+        assert!(actions(&out).contains(&"LOAD\tAAA".to_string()));
+    }
+
+    #[test]
+    fn next_goes_forward_and_wraps() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tCCC\tAAA,BBB,CCC\t{T0}"));
+        let out = d.handle(&format!("next\t{}", T0 + 1000));
+        assert!(actions(&out).contains(&"LOAD\tAAA".to_string()));
+        assert!(!actions(&out).iter().any(|l| l == "SERVICE\t0"));
+    }
+
+    #[test]
+    fn prev_from_first_goes_last() {
+        assert_eq!(prev_in(&["A".into(), "B".into()], "A"), Some("B".to_string()));
     }
 
     #[test]

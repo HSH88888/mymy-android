@@ -95,6 +95,8 @@ data class TapeActions(
     val onReset: () -> Unit = {},
     val onToggleList: () -> Unit = {},
     val onBackground: () -> Unit = {},
+    val onPrev: () -> Unit = {},
+    val onNext: () -> Unit = {},
     val onFullScreen: () -> Unit = {},
     val onShowLog: () -> Unit = {},
     val onHideLog: () -> Unit = {},

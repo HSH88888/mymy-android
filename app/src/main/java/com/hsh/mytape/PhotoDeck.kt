@@ -5,7 +5,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -134,11 +136,11 @@ private enum class KeyId { REW, PLAY, PAUSE, STOP, FF }
 private class KeySpot(val id: KeyId, val key: Spot, val lit: Spot)
 
 private val KEY_SPOTS = listOf(
-    KeySpot(KeyId.REW, Spot(55f, 1232f, 160f, 210f), Spot(84f, 1299f, 95f, 70f)),
+    KeySpot(KeyId.REW, Spot(55f, 1232f, 160f, 210f), Spot(75f, 1299f, 104f, 71f)),     // PREV ⏮
     KeySpot(KeyId.PLAY, Spot(228f, 1232f, 162f, 210f), Spot(278f, 1296f, 73f, 75f)),
     KeySpot(KeyId.PAUSE, Spot(400f, 1232f, 160f, 210f), Spot(448f, 1297f, 70f, 73f)),
     KeySpot(KeyId.STOP, Spot(572f, 1232f, 156f, 210f), Spot(616f, 1299f, 69f, 70f)),
-    KeySpot(KeyId.FF, Spot(740f, 1232f, 148f, 210f), Spot(772f, 1299f, 95f, 70f)),
+    KeySpot(KeyId.FF, Spot(740f, 1232f, 148f, 210f), Spot(772f, 1299f, 101f, 71f)),    // NEXT ⏭
 )
 
 /** 사진 그림들 — 한 번만 읽는다 */
@@ -204,46 +206,39 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
     val images = rememberDeckImages()
     val spin = rememberSpin(state.playing && live)
     BoxWithConstraints(Modifier.fillMaxSize().photoMetal(images)) {
-        val wide = maxWidth >= 560.dp
-        val landscape = maxWidth > maxHeight
-        when {
-            wide && landscape -> {
-                Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BoxWithConstraints(Modifier.fillMaxHeight().weight(1f), contentAlignment = Alignment.Center) {
-                        val w = min(maxWidth.value, maxHeight.value * PHOTO_W / PHOTO_H).dp
-                        PhotoBand(FULL, w, images, state, actions, query, spin)
-                    }
-                    Column(Modifier.fillMaxHeight().weight(1f)) {
-                        RackPanel(state, actions, Modifier.weight(1f))
-                        MessageLine(state)
+        // 화면 비율에 맞는 배치는 Rust 판단 엔진이 고른다 (사진 한 장 / 띠 쌓기 / 오른쪽 랙 …)
+        val plan = remember(maxWidth, maxHeight) { Brain.layout(maxWidth.value, maxHeight.value) }
+        val bands = plan.bands.map { Band(it.first, it.second) }
+        val units = bands.sumOf { it.height.toDouble() }.toFloat()
+        if (plan.side) {
+            Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BoxWithConstraints(Modifier.fillMaxHeight().width(plan.photoW.dp), contentAlignment = Alignment.Center) {
+                    val w = min(maxWidth.value, maxHeight.value * PHOTO_W / units).dp
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        bands.forEach { PhotoBand(it, w, images, state, actions, query, spin) }
                     }
                 }
-            }
-            else -> {
-                val peek = 46.dp
-                Column(Modifier.fillMaxSize()) {
-                    BoxWithConstraints(
-                        Modifier.fillMaxWidth().weight(1f).padding(horizontal = if (wide) 12.dp else 0.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (wide) {
-                            // 펼친 세로: 검색 · 데크 · 버튼 띠를 폭에 맞춰 크게 쌓는다
-                            val bands = listOf(SEARCH, DECK, KEYS)
-                            val total = bands.sumOf { it.height.toDouble() }.toFloat()
-                            val w = min(maxWidth.value, maxHeight.value * PHOTO_W / total).dp
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                bands.forEach { PhotoBand(it, w, images, state, actions, query, spin) }
-                            }
-                        } else {
-                            val w = min(maxWidth.value, maxHeight.value * PHOTO_W / PHOTO_H).dp
-                            PhotoBand(FULL, w, images, state, actions, query, spin)
-                        }
-                    }
+                Column(Modifier.fillMaxHeight().weight(1f)) {
+                    RackPanel(state, actions, Modifier.weight(1f))
                     MessageLine(state)
-                    Spacer(Modifier.height(peek))
                 }
-                BottomRack(state, actions, peek)
             }
+        } else {
+            val peek = 46.dp
+            Column(Modifier.fillMaxSize()) {
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 0.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val w = min(min(maxWidth.value, plan.photoW + 1f), maxHeight.value * PHOTO_W / units).dp
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        bands.forEach { PhotoBand(it, w, images, state, actions, query, spin) }
+                    }
+                }
+                MessageLine(state)
+                Spacer(Modifier.height(peek))
+            }
+            BottomRack(state, actions, peek)
         }
         LogOverlay(state, actions)
     }
@@ -283,6 +278,7 @@ private fun rememberSpin(running: Boolean): Spin {
 
 // ------------------------------------------------------------------ 사진 띠 하나
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoBand(
     band: Band,
@@ -521,13 +517,22 @@ private fun PhotoBand(
                             )
                         }
                     }
-                    .clickable(interactionSource = source, indication = null) {
+                    .combinedClickable(
+                        interactionSource = source,
+                        indication = null,
+                        // 길게 누르면 10초 되감기·빨리감기
+                        onLongClick = when (k.id) {
+                            KeyId.REW -> actions.onRew
+                            KeyId.FF -> actions.onFf
+                            else -> null
+                        },
+                    ) {
                         when (k.id) {
-                            KeyId.REW -> actions.onRew()
+                            KeyId.REW -> actions.onPrev()
                             KeyId.PLAY -> if (!state.playing) actions.onToggle()
                             KeyId.PAUSE -> if (state.playing) actions.onToggle()
                             KeyId.STOP -> actions.onStop()
-                            KeyId.FF -> actions.onFf()
+                            KeyId.FF -> actions.onNext()
                         }
                     },
             )

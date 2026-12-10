@@ -13,6 +13,7 @@ use std::os::raw::c_int;
 use std::sync::Mutex;
 
 pub mod deck;
+pub mod layout;
 
 /// 앱 전체에 데크 두뇌는 하나
 static DECK: Mutex<Option<deck::Deck>> = Mutex::new(None);

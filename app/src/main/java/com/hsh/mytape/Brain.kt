@@ -48,6 +48,36 @@ object Brain {
         return out
     }
 
+    /** Rust 가 고른 화면 배치 */
+    data class Plan(val mode: String, val side: Boolean, val photoW: Float, val bands: List<Pair<Float, Float>>)
+
+    private val FULL = listOf(0f to 1672f)
+    private val STACK = listOf(24f to 268f, 290f to 1142f, 1168f to 1482f)
+
+    /** 화면 폭·높이(dp)에 맞는 배치 — Rust 판단 엔진. .so 가 없으면(컴퓨터 시험) 같은 규칙의 단순판 */
+    fun layout(widthDp: Float, heightDp: Float): Plan {
+        val reply = send("layout", widthDp.toInt().toString(), heightDp.toInt().toString())
+        val v = reply.firstOrNull { it.first == "LAYOUT" }?.second
+        if (v != null) {
+            val p = v.split('\t')
+            val bands = p.getOrNull(3)?.split(';')?.mapNotNull { seg ->
+                val ab = seg.split('-')
+                val a = ab.getOrNull(0)?.toFloatOrNull()
+                val b = ab.getOrNull(1)?.toFloatOrNull()
+                if (a != null && b != null && b > a) a to b else null
+            }.orEmpty()
+            if (bands.isNotEmpty()) {
+                return Plan(p[0], p.getOrNull(1) == "1", p.getOrNull(2)?.toFloatOrNull() ?: widthDp, bands)
+            }
+        }
+        val wide = widthDp >= 560f
+        return when {
+            wide && widthDp > heightDp -> Plan("side", true, heightDp * 941f / 1672f, FULL)
+            wide -> Plan("stack", false, widthDp, STACK)
+            else -> Plan("full", false, widthDp, FULL)
+        }
+    }
+
     private fun parseState(v: String): State {
         val p = v.split('\t')
         fun l(i: Int) = p.getOrNull(i)?.toLongOrNull() ?: 0L

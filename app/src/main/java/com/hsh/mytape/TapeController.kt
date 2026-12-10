@@ -133,6 +133,8 @@ class TapeController private constructor(private val app: Context) {
         },
         onToggle = { run(Brain.send("toggle", rackIds())) },
         onRew = { run(Brain.send("rew")) },
+        onPrev = { run(Brain.send("prev")) },
+        onNext = { run(Brain.send("next")) },
         onFf = { run(Brain.send("ff")) },
         onStop = { run(Brain.send("stop")) },
         onReset = { run(Brain.send("reset")) },
