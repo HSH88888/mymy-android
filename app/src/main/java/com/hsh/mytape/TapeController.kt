@@ -64,7 +64,10 @@ class TapeController private constructor(private val app: Context) {
     /** ★ 빼기 애니메이션 예약 (곡마다) — 다시 누르면 취소 */
     private val fadeJobs = HashMap<String, List<Runnable>>()
 
-    /** 지금 화면 종류 (null = 아직 모름) — true 길쭉한 화면(폰·폴드 앞면), false 넓은 화면(폴드 안쪽) */
+    /**
+     * 지금 화면 (null = 아직 모름) — true 앞면(폴드 접은 화면·일반 폰), false 안쪽(폴드 펼친 화면).
+     * 안드로이드가 알려 주는 접힘선(FoldingFeature)이 있으면 안쪽이다
+     */
     private var screenLong: Boolean? = null
 
     /** 유튜브 자동재생으로 낯선 영상이 걸린 것을 마지막으로 알린 때 */
@@ -154,9 +157,8 @@ class TapeController private constructor(private val app: Context) {
         if (stageOk) webContext.baseContext = app
         MediaControls.onCommand = { cmd -> main.post { run(Brain.send("media", cmd, rackIds())) } }
         activity.applyFullScreen(Brain.last.fullScreen)
-        // 새 화면이 붙었다 — 그 화면 크기로 화면 종류를 다시 보고 저장값을 건다
-        val c = activity.resources.configuration
-        onScreenSize(c.screenWidthDp, c.screenHeightDp)
+        // 새 화면이 붙었다 — 이미 아는 화면(앞면/안쪽)이면 그 저장값을 다시 건다
+        applyPortraitLock(null)
     }
 
     private fun mountStage() {
@@ -407,17 +409,16 @@ class TapeController private constructor(private val app: Context) {
     // ------------------------------------------------------------------ 화면 돌리기 (PORTRAIT LOCK)
 
     /**
-     * 화면 크기가 정해지거나 바뀌었다 (앱 켜기·폴드 접기/펴기).
-     * 화면 종류는 Rust 가 비율로 판단하고, 세로 고정 여부는 화면 종류마다 따로 저장해 둔 값을 그대로 쓴다.
-     *  · 길쭉한 화면(폰·폴드 앞면): 처음엔 고정
-     *  · 넓은 화면(폴드 안쪽·태블릿): 처음엔 돌아감
+     * 폴드 앞면/안쪽 — 안드로이드가 접힘선(FoldingFeature)으로 알려 준다 (앱 켜기·접기·펴기마다).
+     * 세로 고정 여부는 화면마다 따로 저장해 둔 값을 그대로 쓴다.
+     *  · 앞면(접은 화면·일반 폰): 처음엔 고정
+     *  · 안쪽(펼친 화면): 처음엔 돌아감
      */
-    fun onScreenSize(widthDp: Int, heightDp: Int) {
-        if (widthDp <= 0 || heightDp <= 0) return
-        val long = Brain.screenLong(widthDp, heightDp)
-        val changed = long != screenLong
-        screenLong = long
-        applyPortraitLock(if (changed) "화면 바뀜 ${widthDp}x${heightDp}dp" else null)
+    fun onFoldScreen(inner: Boolean) {
+        val front = !inner
+        val changed = front != screenLong
+        screenLong = front
+        applyPortraitLock(if (changed) "접힘선 ${if (inner) "있음" else "없음"}" else null)
     }
 
     private fun lockKey(long: Boolean) = if (long) "plock_front" else "plock_inner"
@@ -428,7 +429,7 @@ class TapeController private constructor(private val app: Context) {
         state = state.copy(portraitLock = locked)
         host?.applyRotation(!locked)
         if (why != null) {
-            DebugLog.add("$why · ${if (long) "앞면(길쭉)" else "안쪽(넓음)"} · 저장값 ${if (locked) "세로 고정" else "회전"} → 적용")
+            DebugLog.add("$why · ${if (long) "앞면" else "안쪽"} · 저장값 ${if (locked) "세로 고정" else "회전"} → 적용")
         }
     }
 

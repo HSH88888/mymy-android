@@ -1,5 +1,11 @@
 package com.hsh.mytape
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
 import android.content.res.Configuration
@@ -64,6 +70,18 @@ class MainActivity : ComponentActivity(), TapeController.Host {
             onStart = { tapes.listenStart() },
             onNothing = { tapes.listenEnd(found = false) },
         )
+
+        // 폴드 앞면/안쪽 — 접힘선(FoldingFeature)이 보이면 안쪽 화면. 접고 펼 때마다 다시 알려 준다
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                WindowInfoTracker.getOrCreate(this@MainActivity)
+                    .windowLayoutInfo(this@MainActivity)
+                    .collect { info ->
+                        val inner = info.displayFeatures.any { it is FoldingFeature }
+                        tapes.onFoldScreen(inner)
+                    }
+            }
+        }
 
         setContent {
             MyTapeTheme {
@@ -146,8 +164,7 @@ class MainActivity : ComponentActivity(), TapeController.Host {
             "화면 바뀜 ${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp " +
                 (if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) "가로" else "세로"),
         )
-        // 폴드 접기·펴기 — 그 화면 종류에 저장해 둔 세로 고정을 바로 건다
-        tapes.onScreenSize(newConfig.screenWidthDp, newConfig.screenHeightDp)
+
     }
 
     override fun askNotificationPermission() {
