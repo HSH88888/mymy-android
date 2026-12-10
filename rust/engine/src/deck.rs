@@ -47,6 +47,13 @@ pub struct Deck {
     fullscreen: bool,
     /// 백그라운드 재생 — 켜져 있으면 앱을 나가도 계속, 꺼져 있으면 앱을 나가면 멈춤
     bg_play: bool,
+    /// 한 곡 반복 (REPEAT 버튼) — 곡이 끝나면 다음 곡 대신 처음부터
+    repeat: bool,
+    /// 랜덤 (SHUFFLE 버튼) — 다음 곡을 아직 안 들은 곡 중에서 무작위로
+    shuffle: bool,
+    /// 랜덤일 때 들은 곡들 (PREV 로 되돌아가기 + 안 들은 곡 고르기)
+    history: Vec<String>,
+    rng: u64,
     tz_offset_min: i64,
     log: VecDeque<String>,
 }
@@ -104,6 +111,13 @@ impl Deck {
                 if parts.len() >= 5 {
                     self.bg_play = flag(parts.get(3));
                 }
+                if parts.len() >= 6 {
+                    self.repeat = flag(parts.get(4));
+                }
+                if parts.len() >= 7 {
+                    self.shuffle = flag(parts.get(5));
+                }
+                self.rng = (now as u64) | 1;
             }
             // select \t id — 앱을 열었을 때 화면에 보일 마지막 테이프 (장착은 안 함)
             "select" => {
@@ -185,6 +199,10 @@ impl Deck {
                     if self.pos > PREV_RESTART_MS || self.queue.len() <= 1 {
                         self.note(now, "PREV — 지금 곡 처음으로");
                         self.restart(&mut out);
+                    } else if self.shuffle && !self.history.is_empty() {
+                        let back = self.history.pop().unwrap_or_default();
+                        self.note(now, "PREV — 랜덤으로 듣던 이전 곡");
+                        self.load_keep_history(&back, now, &mut out);
                     } else if let Some(prev) = prev_in(&self.queue, &current) {
                         self.note(now, "PREV — 이전 곡");
                         self.load(&prev, now, &mut out);
@@ -195,10 +213,10 @@ impl Deck {
             "next" => {
                 if self.loaded {
                     let current = self.current.clone().unwrap_or_default();
-                    match next_in(&self.queue, &current) {
+                    match self.pick_next(&current) {
                         Some(n) if n != current => {
-                            self.note(now, "NEXT — 다음 곡");
-                            self.load(&n, now, &mut out);
+                            self.note(now, if self.shuffle { "NEXT — 랜덤 다음 곡" } else { "NEXT — 다음 곡" });
+                            self.advance(&current, &n, now, &mut out);
                         }
                         _ => {
                             self.note(now, "NEXT — 한 장뿐, 처음부터");
@@ -236,6 +254,19 @@ impl Deck {
                     out.push("POLL", "1");
                 }
                 self.note(now, "화면 보임");
+            }
+            // repeat — REPEAT 버튼: 한 곡 반복 켜고 끄기
+            "repeat" => {
+                self.repeat = !self.repeat;
+                out.push("REPEAT", if self.repeat { "1" } else { "0" });
+                self.note(now, if self.repeat { "한 곡 반복 켬" } else { "한 곡 반복 끔" });
+            }
+            // shuffle — SHUFFLE 버튼: 랜덤 켜고 끄기
+            "shuffle" => {
+                self.shuffle = !self.shuffle;
+                self.history.clear();
+                out.push("SHUFFLE", if self.shuffle { "1" } else { "0" });
+                self.note(now, if self.shuffle { "랜덤 켬" } else { "랜덤 끔" });
             }
             // bgplay — BACKGROUND 건반: 백그라운드 재생 켜고 끄기
             "bgplay" => {
@@ -319,7 +350,7 @@ impl Deck {
         out.push(
             "STATE",
             &format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 counter,
                 self.dur,
                 self.playing as u8,
@@ -329,6 +360,8 @@ impl Deck {
                 self.current.as_deref().unwrap_or(""),
                 self.loaded as u8,
                 self.bg_play as u8,
+                self.repeat as u8,
+                self.shuffle as u8,
             ),
         );
         out.lines.join("\n")
@@ -380,6 +413,54 @@ impl Deck {
                 }
             }
         }
+    }
+
+    /// 다음 곡 고르기 — 랜덤이면 아직 안 들은 곡 중 무작위 (다 들었으면 처음부터 다시 섞음)
+    fn pick_next(&mut self, current: &str) -> Option<String> {
+        if !self.shuffle || self.queue.len() <= 1 {
+            return next_in(&self.queue, current);
+        }
+        let mut pool: Vec<&String> = self
+            .queue
+            .iter()
+            .filter(|id| id.as_str() != current && !self.history.contains(id))
+            .collect();
+        if pool.is_empty() {
+            pool = self.queue.iter().filter(|id| id.as_str() != current).collect();
+        }
+        if pool.is_empty() {
+            return Some(current.to_string());
+        }
+        // xorshift — 외부 크레이트 없이
+        let mut x = if self.rng == 0 { 0x9E37_79B9_7F4A_7C15 } else { self.rng };
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng = x;
+        Some(pool[(x % pool.len() as u64) as usize].clone())
+    }
+
+    /// 다음 곡으로 넘어가며 들은 곡을 기억 (랜덤 PREV 용)
+    fn advance(&mut self, current: &str, next: &str, now: i64, out: &mut Out) {
+        if self.shuffle {
+            self.history.push(current.to_string());
+            if self.history.len() > 200 {
+                self.history.remove(0);
+            }
+            if self.history.len() >= self.queue.len() {
+                // 한 바퀴 다 돌았다 — 다시 섞되 방금 곡은 기억
+                let last = self.history.pop();
+                self.history.clear();
+                if let Some(l) = last {
+                    self.history.push(l);
+                }
+            }
+        }
+        self.load(next, now, out);
+    }
+
+    fn load_keep_history(&mut self, id: &str, now: i64, out: &mut Out) {
+        self.load(id, now, out);
     }
 
     fn restart(&mut self, out: &mut Out) {
@@ -469,7 +550,12 @@ impl Deck {
             Some(c) => c,
             None => return,
         };
-        match next_in(&self.queue, &current) {
+        if self.repeat {
+            self.note(now, "한 곡 반복 — 처음부터 다시");
+            self.restart(out);
+            return;
+        }
+        match self.pick_next(&current) {
             Some(next) if next == current => {
                 self.note(now, "한 장뿐 — 처음부터 다시");
                 out.push("SEEKTO", "0");
@@ -478,8 +564,8 @@ impl Deck {
                 self.counter_base = 0;
             }
             Some(next) => {
-                self.note(now, "다음 곡으로");
-                self.load(&next, now, out);
+                self.note(now, if self.shuffle { "랜덤 다음 곡으로" } else { "다음 곡으로" });
+                self.advance(&current, &next, now, out);
             }
             None => {
                 self.note(now, "다음 곡 없음 — 멈춤");
@@ -730,6 +816,56 @@ mod tests {
         let out = d.handle(&format!("left\t{}", T0 + 9000));
         assert!(actions(&out).contains(&"JS\tpause".to_string()), "꺼져 있으면 멈춤");
         assert!(actions(&out).contains(&"SERVICE\t0".to_string()));
+    }
+
+    #[test]
+    fn repeat_one_restarts_instead_of_next() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA,BBB\t{T0}"));
+        let out = d.handle(&format!("repeat\t{}", T0 + 1000));
+        assert!(actions(&out).contains(&"REPEAT\t1".to_string()));
+        assert_eq!(state(&out)[10], "1");
+        d.handle(&format!("poll\t198000\t200000\t1\t1\t0\t{}", T0 + 200_000));
+        let out = d.handle(&format!("ended\t{}", T0 + 201_000));
+        let a = actions(&out);
+        assert!(a.contains(&"SEEKTO\t0".to_string()));
+        assert!(!a.iter().any(|l| l.starts_with("LOAD")), "반복이면 다음 곡으로 가지 않는다");
+        // NEXT 는 반복 중에도 다음 곡
+        let out = d.handle(&format!("next\t{}", T0 + 202_000));
+        assert!(actions(&out).contains(&"LOAD\tBBB".to_string()));
+    }
+
+    #[test]
+    fn shuffle_plays_every_tape_once_before_repeating() {
+        let mut d = Deck::new();
+        d.handle(&format!("init\t540\t0\t1\t0\t0\t{T0}"));
+        d.handle(&format!("play\tA\tA,B,C,D,E\t{T0}"));
+        let out = d.handle(&format!("shuffle\t{}", T0 + 10));
+        assert!(actions(&out).contains(&"SHUFFLE\t1".to_string()));
+        assert_eq!(state(&out)[11], "1");
+        let mut seen = vec!["A".to_string()];
+        for i in 0..4 {
+            let out = d.handle(&format!("next\t{}", T0 + 1000 * (i + 1)));
+            let id = actions(&out).iter().find(|l| l.starts_with("LOAD")).unwrap().split('\t').nth(1).unwrap().to_string();
+            assert!(!seen.contains(&id), "한 바퀴 안에서 같은 곡이 또 나오면 안 된다: {id} {seen:?}");
+            seen.push(id);
+        }
+        assert_eq!(seen.len(), 5);
+        // PREV(3초 안) → 방금 듣던 곡
+        let before = seen[3].clone();
+        let out = d.handle(&format!("prev\t{}", T0 + 9000));
+        assert!(actions(&out).contains(&format!("LOAD\t{before}")));
+    }
+
+    #[test]
+    fn repeat_beats_shuffle_at_song_end() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tA\tA,B,C\t{T0}"));
+        d.handle(&format!("shuffle\t{}", T0 + 10));
+        d.handle(&format!("repeat\t{}", T0 + 20));
+        d.handle(&format!("poll\t198000\t200000\t1\t1\t0\t{}", T0 + 200_000));
+        let out = d.handle(&format!("ended\t{}", T0 + 201_000));
+        assert!(!actions(&out).iter().any(|l| l.starts_with("LOAD")));
     }
 
     #[test]

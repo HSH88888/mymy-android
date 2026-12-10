@@ -66,9 +66,14 @@ class TapeController private constructor(private val app: Context) {
         val offsetMin = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
         val bg = prefs.getBoolean("bg", true)
         PlaybackService.keepOnExit = bg
-        run(Brain.send("init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0", if (bg) "1" else "0"))
+        val rep = prefs.getBoolean("repeat", false)
+        val shuf = prefs.getBoolean("shuffle", false)
+        run(Brain.send(
+            "init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0",
+            if (bg) "1" else "0", if (rep) "1" else "0", if (shuf) "1" else "0",
+        ))
         last?.let { Brain.send("select", it.id) }
-        state = UiState(rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg)
+        state = UiState(rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg, repeatOne = rep, shuffle = shuf)
         if (!NativeEngine.available) {
             state = state.copy(message = "판단 엔진(.so)을 불러오지 못했어요: ${NativeEngine.loadError}")
         }
@@ -199,6 +204,8 @@ class TapeController private constructor(private val app: Context) {
         onFf = { run(Brain.send("ff")) },
         onStop = { run(Brain.send("stop")) },
         onReset = { run(Brain.send("reset")) },
+        onRepeat = { run(Brain.send("repeat")) },
+        onShuffle = { run(Brain.send("shuffle")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
         // BACKGROUND 건반 = 백그라운드 재생 켜고 끄기 (홈으로 보내는 버튼이 아님)
         onBackground = { run(Brain.send("bgplay")) },
@@ -228,6 +235,8 @@ class TapeController private constructor(private val app: Context) {
                     host?.applyFullScreen(on)
                 }
                 "BACKGROUND" -> host?.goBackground()
+                "REPEAT" -> prefs.edit().putBoolean("repeat", value == "1").apply()
+                "SHUFFLE" -> prefs.edit().putBoolean("shuffle", value == "1").apply()
                 "BGPLAY" -> {
                     val on = value == "1"
                     prefs.edit().putBoolean("bg", on).apply()
@@ -243,6 +252,8 @@ class TapeController private constructor(private val app: Context) {
             durationMs = s.durationMs,
             fullScreen = s.fullScreen,
             bgPlay = s.bgPlay,
+            repeatOne = s.repeat,
+            shuffle = s.shuffle,
         )
     }
 

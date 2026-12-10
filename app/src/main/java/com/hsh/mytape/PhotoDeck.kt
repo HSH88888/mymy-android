@@ -119,11 +119,16 @@ private val SEARCH_TEXT = Spot(168f, 150f, 562f, 90f)
 private val SEARCH_ICON = Spot(78f, 150f, 82f, 90f)
 private val CLEAR_X = Spot(732f, 168f, 50f, 56f)
 private val MIC = Spot(782f, 146f, 76f, 98f)
-private val RESET = Spot(672f, 1040f, 58f, 52f)
+// RESET 자리 → REPEAT · SHUFFLE 버튼 (글자까지 누르는 자리), 버튼 가운데 LED
+private val REPEAT_BTN = Spot(614f, 1036f, 112f, 60f)
+private val SHUFFLE_BTN = Spot(728f, 1036f, 124f, 60f)
+private val REPEAT_LED = Offset(643f, 1062f)
+private val SHUFFLE_LED = Offset(757f, 1062f)
+private val COUNTER_LABEL = Spot(100f, 1036f, 170f, 60f)
 private val KEY_BG = Spot(64f, 38f, 246f, 76f)
 private val KEY_FS = Spot(378f, 38f, 246f, 76f)
 private val MADE_IN = Spot(736f, 1566f, 170f, 56f)
-private val COUNTER_WINDOW = Spot(340f, 1032f, 255f, 72f)
+private val COUNTER_WINDOW = Spot(340f, 1032f, 262f, 72f)
 private val LED = Offset(135f, 1066f)
 private val COUNTER_CELLS = listOf(349f to 397f, 404f to 452f, 483f to 532f, 537f to 586f)
 private const val COUNTER_TOP = 1040f
@@ -454,15 +459,20 @@ private fun PhotoBand(
                     }
                 }
             }
-            PressKey(Modifier.at(RESET), radiusUnits = 6f, pxPerUnit = pxPerUnit) { actions.onReset() }
+            LedButton(Modifier.at(REPEAT_BTN), REPEAT_LED, REPEAT_BTN, state.repeatOne, pxPerUnit) { actions.onRepeat() }
+            LedButton(Modifier.at(SHUFFLE_BTN), SHUFFLE_LED, SHUFFLE_BTN, state.shuffle, pxPerUnit) { actions.onShuffle() }
         }
 
         // 맨 위 건반 2개 — [LED] [기호] [글자]
         TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.bgPlay, pxPerUnit, { units(it) }) { actions.onBackground() }
         TopKey(Modifier.at(KEY_FS), inBand(KEY_FS), 1, "FULL SCREEN", state.fullScreen, pxPerUnit, { units(it) }) { actions.onFullScreen() }
 
-        // MADE IN HSH · 카운터 창을 길게 누르면 끊김 기록
-        listOf(MADE_IN, COUNTER_WINDOW).filter { inBand(it) }.forEach { spot ->
+        // 카운터 숫자 창을 길게 누르면 카운터 0 (예전 RESET)
+        if (inBand(COUNTER_WINDOW)) {
+            Box(Modifier.at(COUNTER_WINDOW).pointerInput(Unit) { detectTapGestures(onLongPress = { actions.onReset() }) })
+        }
+        // MADE IN HSH · COUNTER 글자를 길게 누르면 끊김 기록
+        listOf(MADE_IN, COUNTER_LABEL).filter { inBand(it) }.forEach { spot ->
             Box(Modifier.at(spot).pointerInput(Unit) { detectTapGestures(onLongPress = { actions.onShowLog() }) })
         }
 
@@ -665,6 +675,42 @@ private fun LogOverlay(state: UiState, actions: TapeActions) {
 @Composable
 private fun Modifier.tap(onTap: () -> Unit): Modifier =
     this.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTap() }
+
+/** 카운터 줄의 작은 버튼(REPEAT·SHUFFLE) — 가운데 LED, 누르면 살짝 어둡게 */
+@Composable
+private fun LedButton(modifier: Modifier, led: Offset, spot: Spot, lit: Boolean, pxPerUnit: Float, onTap: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Box(
+        modifier
+            .drawBehind {
+                val s = pxPerUnit
+                val c = Offset((led.x - spot.x) * s, (led.y - spot.y) * s)
+                if (pressed) {
+                    drawRoundRect(
+                        Color.Black.copy(alpha = 0.35f),
+                        topLeft = Offset(c.x - 22f * s, c.y - 19f * s), size = Size(44f * s, 40f * s),
+                        cornerRadius = CornerRadius(6f * s),
+                    )
+                }
+                if (lit) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.6f), Color.Transparent), center = c, radius = 18f * s),
+                        radius = 18f * s, center = c,
+                    )
+                }
+                drawRoundRect(Color(0xFF0A0A0A), topLeft = Offset(c.x - 7f * s, c.y - 7f * s), size = Size(14f * s, 14f * s), cornerRadius = CornerRadius(3f * s))
+                drawRoundRect(
+                    if (lit) Color(0xFFFFAA46) else Color(0xFF46281A),
+                    topLeft = Offset(c.x - 5f * s, c.y - 5f * s), size = Size(10f * s, 10f * s), cornerRadius = CornerRadius(2f * s),
+                )
+                if (lit) {
+                    drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(c.x - 2.5f * s, c.y - 3.5f * s), size = Size(4f * s, 2.5f * s), cornerRadius = CornerRadius(1f * s))
+                }
+            }
+            .clickable(interactionSource = source, indication = null) { onTap() },
+    )
+}
 
 /** 사진 속 작은 버튼(RESET) — 누르면 어둡게 */
 @Composable

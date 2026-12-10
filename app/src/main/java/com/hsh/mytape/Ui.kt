@@ -78,6 +78,10 @@ data class UiState(
     val fullScreen: Boolean = false,
     /** 백그라운드 재생 켜짐 — BACKGROUND 건반 LED */
     val bgPlay: Boolean = true,
+    /** 한 곡 반복 — REPEAT 버튼 LED */
+    val repeatOne: Boolean = false,
+    /** 랜덤 — SHUFFLE 버튼 LED */
+    val shuffle: Boolean = false,
     /** 끊김 기록 창이 열렸는지 (MADE IN HSH·카운터를 길게 누르면) */
     val logOpen: Boolean = false,
     val logLines: List<String> = emptyList(),
@@ -98,6 +102,8 @@ data class TapeActions(
     val onToggleList: () -> Unit = {},
     val onBackground: () -> Unit = {},
     val onPrev: () -> Unit = {},
+    val onRepeat: () -> Unit = {},
+    val onShuffle: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onFullScreen: () -> Unit = {},
     val onShowLog: () -> Unit = {},
