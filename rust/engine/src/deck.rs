@@ -265,6 +265,8 @@ impl Deck {
                 let h = num(parts.get(2)) as f32;
                 let l = crate::layout::choose(w, h);
                 out.push("LAYOUT", &l.encode());
+                // 길쭉한 화면(일반 폰·폴드 접은 화면)은 세로 고정, 아니면 돌아감
+                out.push("ROTATE", if crate::layout::allow_rotate(w, h) { "1" } else { "0" });
             }
             // poll \t 위치ms \t 길이ms \t 재생중 \t 영상있음 \t 광고 \t now
             "poll" => self.poll(&parts, now, &mut out),
