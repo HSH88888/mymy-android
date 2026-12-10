@@ -6,7 +6,8 @@ package com.hsh.mytape
  */
 object DebugLog {
     fun add(text: String) {
-        Brain.send("log", text.replace('\t', ' ').replace('\n', ' '))
+        val t = text.replace('\t', ' ').replace('\n', ' ')
+        if (NativeEngine.available) Brain.send("log", t) else android.util.Log.i("MyTapeLog", t)
     }
 
     fun snapshot(): List<String> =

@@ -49,29 +49,39 @@ if [ "${1:-}" = "--test" ]; then
     exit 0
 fi
 
-mkdir -p "$WORK" "$OUT"
-CC_WRAP="$WORK/aarch64-clang.sh"
-cat > "$CC_WRAP" <<EOS
+# 폰(arm64) — 시뮬레이션용 에뮬레이터(x86_64)도 함께: MYTAPE_ABIS="arm64-v8a x86_64"
+ABIS=${MYTAPE_ABIS:-arm64-v8a}
+for ABI in $ABIS; do
+    case "$ABI" in
+        arm64-v8a) TRIPLE=aarch64-linux-android; CTRIPLE=aarch64-linux-android ;;
+        x86_64)    TRIPLE=x86_64-linux-android;  CTRIPLE=x86_64-linux-android ;;
+        *) echo "!! 모르는 ABI: $ABI"; exit 1 ;;
+    esac
+    OUT="$ROOT/app/src/main/jniLibs/$ABI"
+    mkdir -p "$WORK" "$OUT"
+    CC_WRAP="$WORK/$TRIPLE-clang.sh"
+    cat > "$CC_WRAP" <<EOS
 #!/bin/sh
-exec "$NDK_BIN/bin/clang" --target=aarch64-linux-android$API --sysroot="$SYSROOT" "\$@"
+exec "$NDK_BIN/bin/clang" --target=$CTRIPLE$API --sysroot="$SYSROOT" "\$@"
 EOS
-chmod +x "$CC_WRAP"
+    chmod +x "$CC_WRAP"
 
-echo "==> 1/3 C 다리 (jni_shim.c)"
-"$CC_WRAP" -O2 -fPIC -c engine/jni_shim.c -o "$WORK/jni_shim.o" -I engine/include
+    echo "==> [$ABI] 1/3 C 다리 (jni_shim.c)"
+    "$CC_WRAP" -O2 -fPIC -c engine/jni_shim.c -o "$WORK/jni_shim-$ABI.o" -I engine/include
 
-echo "==> 2/3 Rust 엔진 (staticlib, aarch64-linux-android)"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_WRAP"
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$HOST_LINKER"
-cargo build --offline -p mytape-engine --release --target aarch64-linux-android
-AR=target/aarch64-linux-android/release/libmytape_engine.a
-[ -f "$AR" ] || { echo "!! $AR 가 없습니다"; exit 1; }
+    echo "==> [$ABI] 2/3 Rust 엔진 (staticlib, $TRIPLE)"
+    UPPER=$(echo "$TRIPLE" | tr 'a-z-' 'A-Z_')
+    export "CARGO_TARGET_${UPPER}_LINKER=$CC_WRAP"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$HOST_LINKER"
+    cargo build --offline -p mytape-engine --release --target "$TRIPLE"
+    AR=target/$TRIPLE/release/libmytape_engine.a
+    [ -f "$AR" ] || { echo "!! $AR 가 없습니다"; exit 1; }
 
-echo "==> 3/3 .so 로 잇기"
-"$CC_WRAP" -shared -o "$OUT/libmytape.so" "$WORK/jni_shim.o" "$AR" \
-    -Wl,--no-undefined -Wl,-z,max-page-size=16384 \
-    -Wl,--gc-sections -Wl,--version-script=engine/exports.map \
-    -llog -ldl -lm -s
-
-SZ=$(wc -c < "$OUT/libmytape.so")
-echo "==> 완료: $OUT/libmytape.so (${SZ} bytes = $(awk "BEGIN{printf \"%.1f\", $SZ/1024}") KB)"
+    echo "==> [$ABI] 3/3 .so 로 잇기"
+    "$CC_WRAP" -shared -o "$OUT/libmytape.so" "$WORK/jni_shim-$ABI.o" "$AR" \
+        -Wl,--no-undefined -Wl,-z,max-page-size=16384 \
+        -Wl,--gc-sections -Wl,--version-script=engine/exports.map \
+        -llog -ldl -lm -s
+    SZ=$(wc -c < "$OUT/libmytape.so")
+    echo "==> [$ABI] 완료: $OUT/libmytape.so (${SZ} bytes)"
+done

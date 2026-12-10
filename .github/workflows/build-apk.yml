@@ -25,7 +25,7 @@ jobs:
 
       - name: Rust 판단 엔진 (시험 + 폰용 .so)
         run: |
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android x86_64-linux-android
           export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" HOST_LINKER=cc
           echo "NDK: $ANDROID_NDK_HOME"
@@ -33,7 +33,7 @@ jobs:
             grep -E "panicked|FAILED|error" rust-test.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
-          sh rust/build.sh 2>&1 | tee rust-build.log || {
+          MYTAPE_ABIS="arm64-v8a x86_64" sh rust/build.sh 2>&1 | tee rust-build.log || {
             grep -E "error|warning: unused" rust-build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
@@ -67,6 +67,31 @@ jobs:
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
 
+      - name: 가상 폰 KVM 켜기
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 시뮬레이션 (가상 폰에서 실제 유튜브 재생·회전·홈·화면 끔)
+        continue-on-error: true
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          script: bash .github/sim/run.sh ${{ steps.apk.outputs.file }}
+
+      - name: 시뮬레이션 결과 이름 붙이기
+        if: always()
+        run: |
+          mkdir -p simout
+          for f in sim/*; do [ -f "$f" ] && cp "$f" "simout/sim-$(basename "$f")"; done
+          ls -la simout || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: MyTape-apk
@@ -88,4 +113,6 @@ jobs:
           tag_name: previews
           name: 화면 미리보기 (확인용)
           prerelease: true
-          files: previews/*.png
+          files: |
+            previews/*.png
+            simout/*

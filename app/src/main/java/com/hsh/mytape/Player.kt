@@ -27,6 +27,7 @@ data class PlayUpdate(
     val playing: Boolean = false,
     val hasVideo: Boolean = false,
     val ad: Boolean = false,
+    val muted: Boolean = false,
 )
 
 /**
@@ -60,6 +61,8 @@ class PlayerEngine(private val context: Context) {
     private var searchToken = 0
 
     val currentTapeId: String? get() = currentId
+
+    fun lastState(): PlayUpdate = lastUpdate
 
     // ------------------------------------------------------------------ 생성
 
@@ -275,6 +278,7 @@ class PlayerEngine(private val context: Context) {
                 playing = !o.optBoolean("paused", true) && o.optBoolean("ok", false),
                 hasVideo = o.optBoolean("ok", false),
                 ad = o.optBoolean("ad", false),
+                muted = o.optBoolean("muted", false),
             )
             lastUpdate = v
             onUpdate?.invoke(v)

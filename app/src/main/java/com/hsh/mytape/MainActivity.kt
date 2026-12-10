@@ -52,7 +52,8 @@ class MainActivity : ComponentActivity(), TapeController.Host {
         super.onCreate(savedInstanceState)
         tapes = TapeController.get(this)
         tapes.attach(this)
-        DebugLog.add("화면 만들어짐 (${resources.configuration.screenWidthDp}dp)")
+        DebugLog.add("화면 만들어짐 (${resources.configuration.screenWidthDp}dp, 무대=${if (tapes.stageOk) "고정" else "화면 뒤"})")
+        handleSim(intent)
 
         voice = VoiceSearch(
             activity = this,
@@ -64,8 +65,9 @@ class MainActivity : ComponentActivity(), TapeController.Host {
         setContent {
             MyTapeTheme {
                 Box(Modifier.fillMaxSize()) {
-                    // 화면 뒤에 숨은 재생기 — 이미 있으면 새로 만들지 않고 그대로 옮겨 붙인다(노래가 이어진다)
-                    Box(Modifier.size(240.dp, 135.dp).alpha(0.01f).align(Alignment.BottomStart)) {
+                    // 재생기는 보통 회전하지 않는 고정 무대(FixedStage)에 있다.
+                    // 무대를 못 만드는 폰이면 예전처럼 화면 뒤에 숨겨 둔다
+                    if (!tapes.stageOk) Box(Modifier.size(240.dp, 135.dp).alpha(0.01f).align(Alignment.BottomStart)) {
                         AndroidView(
                             factory = { reuse(tapes.engine.playerWeb) ?: tapes.engine.createPlayerWeb() },
                             modifier = Modifier.size(240.dp, 135.dp),
@@ -153,8 +155,16 @@ class MainActivity : ComponentActivity(), TapeController.Host {
         voice.stop()
     }
 
+    /** 자동 빌드의 가상 폰이 곡을 바로 틀게 할 때: am start --es sim_play <영상id> */
+    private fun handleSim(intent: Intent?) {
+        val id = intent?.getStringExtra("sim_play") ?: return
+        intent.removeExtra("sim_play")
+        window.decorView.postDelayed({ tapes.simPlay(id) }, 3000)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleSim(intent)
         if (intent.action == Intent.ACTION_MAIN) tapes.onScreenShown()
     }
 

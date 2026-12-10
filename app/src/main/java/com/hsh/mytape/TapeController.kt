@@ -45,6 +45,11 @@ class TapeController private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
+    /** 회전하지 않는 고정 무대 — 재생기 웹뷰는 여기 올라간다 */
+    private val stage = FixedStage(app)
+    var stageOk = false
+        private set
+
     var state by mutableStateOf(UiState())
     var query by mutableStateOf("")
 
@@ -75,7 +80,13 @@ class TapeController private constructor(private val app: Context) {
         engine.onResults = { list -> onSearchResults(list) }
         engine.onEnded = { run(Brain.send("ended")) }
         engine.onPageStarted = { Brain.send("page") }
-        engine.onRendererGone = { run(Brain.send("renderer")) }
+        engine.onRendererGone = {
+            // 죽은 웹뷰는 무대에서 내리고, 다음에 화면이 붙을 때 새 웹뷰로 다시 올린다
+            stage.release()
+            stageOk = false
+            run(Brain.send("renderer"))
+            host?.let { if (it is MainActivity) mountStage() }
+        }
         engine.onError = { msg -> state = state.copy(message = msg, searching = false) }
         MediaControls.onCommand = { cmd -> main.post { run(Brain.send("media", cmd, rackIds())) } }
     }
@@ -88,8 +99,49 @@ class TapeController private constructor(private val app: Context) {
     fun attach(activity: MainActivity) {
         host = activity
         webContext.baseContext = activity
+        mountStage()
+        // 무대에 올라갔으면 웹뷰는 앱에 붙여 둔다 (화면이 사라져도 상관없게)
+        if (stageOk) webContext.baseContext = app
         MediaControls.onCommand = { cmd -> main.post { run(Brain.send("media", cmd, rackIds())) } }
         activity.applyFullScreen(Brain.last.fullScreen)
+    }
+
+    private fun mountStage() {
+        if (stageOk) return
+        val player = engine.playerWeb ?: engine.createPlayerWeb()
+        val search = engine.searchWeb ?: engine.createSearchWeb()
+        stageOk = stage.mount(listOf(player, search))
+    }
+
+    // ------------------------------------------------------------------ 시뮬레이션 (자동 빌드의 가상 폰에서)
+
+    private var simOn = false
+    private var simLast = ""
+
+    /** 가상 폰에서 곡 하나를 자동으로 틀고, 기록을 logcat 에 흘린다 */
+    fun simPlay(id: String) {
+        simOn = true
+        DebugLog.add("SIM 시작 $id (무대=${if (stageOk) "고정" else "화면 뒤"})")
+        actions.onPick(Tape(id, "SIM $id", "SIM", 0))
+        main.postDelayed(simTick, 1000)
+    }
+
+    private val simTick = object : Runnable {
+        override fun run() {
+            if (!simOn) return
+            val s = Brain.last
+            val u = engine.lastState()
+            DebugLog.add(
+                "SIM 상태 pos=${u.positionMs / 1000}s 재생=${b(u.playing)} 듣는중=${b(s.want)} 영상=${b(u.hasVideo)} " +
+                    "광고=${b(u.ad)} 음소거=${b(u.muted)} 무대=${if (stageOk) "고정" else "화면"}",
+            )
+            // Rust 쪽 기록까지 새 줄만 logcat 으로
+            val lines = DebugLog.snapshot()
+            val from = if (simLast.isEmpty()) 0 else (lines.indexOfLast { it == simLast } + 1).coerceAtLeast(0)
+            for (i in from until lines.size) android.util.Log.i("MyTapeLog", lines[i])
+            if (lines.isNotEmpty()) simLast = lines.last()
+            main.postDelayed(this, 1000)
+        }
     }
 
     /** 화면이 사라질 때 — 재생기는 그대로 두고 화면만 뗀다 */
@@ -97,6 +149,10 @@ class TapeController private constructor(private val app: Context) {
         if (host === activity) {
             host = null
             webContext.baseContext = app
+        }
+        if (finishing && !Brain.last.want && !Brain.last.playing && stageOk) {
+            stage.release()
+            stageOk = false
         }
         DebugLog.add(if (finishing) "화면 닫힘 (앱 끝)" else "화면 다시 만들기")
         // 정말로 앱을 닫는데 듣고 있지도 않을 때만 재생기를 정리한다
