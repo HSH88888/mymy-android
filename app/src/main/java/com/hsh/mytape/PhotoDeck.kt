@@ -69,6 +69,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextStyle
@@ -120,13 +122,14 @@ private val SEARCH_ICON = Spot(78f, 150f, 82f, 90f)
 private val CLEAR_X = Spot(732f, 168f, 50f, 56f)
 private val MIC = Spot(782f, 146f, 76f, 98f)
 // RESET 자리 → REPEAT · SHUFFLE 버튼 (글자까지 누르는 자리), 버튼 가운데 LED
-private val REPEAT_BTN = Spot(614f, 1036f, 112f, 60f)
-private val SHUFFLE_BTN = Spot(728f, 1036f, 124f, 60f)
-private val REPEAT_LED = Offset(643f, 1062f)
-private val SHUFFLE_LED = Offset(757f, 1062f)
+// 카운터 줄: 원래 RESET 자리에 REPEAT 하나 (버튼+글자를 누르는 자리), 버튼 가운데 LED
+private val REPEAT_BTN = Spot(672f, 1036f, 140f, 60f)
+private val REPEAT_LED = Offset(701f, 1062f)
 private val COUNTER_LABEL = Spot(100f, 1036f, 170f, 60f)
-private val KEY_BG = Spot(64f, 38f, 246f, 76f)
-private val KEY_FS = Spot(378f, 38f, 246f, 76f)
+// 맨 위 건반 3개 — 같은 크기, 양쪽 여백 같게
+private val KEY_BG = Spot(55f, 38f, 262f, 76f)
+private val KEY_FS = Spot(339f, 38f, 262f, 76f)
+private val KEY_SH = Spot(623f, 38f, 262f, 76f)
 private val MADE_IN = Spot(736f, 1566f, 170f, 56f)
 private val COUNTER_WINDOW = Spot(340f, 1032f, 262f, 72f)
 private val LED = Offset(135f, 1066f)
@@ -460,12 +463,12 @@ private fun PhotoBand(
                 }
             }
             LedButton(Modifier.at(REPEAT_BTN), REPEAT_LED, REPEAT_BTN, state.repeatOne, pxPerUnit) { actions.onRepeat() }
-            LedButton(Modifier.at(SHUFFLE_BTN), SHUFFLE_LED, SHUFFLE_BTN, state.shuffle, pxPerUnit) { actions.onShuffle() }
         }
 
         // 맨 위 건반 2개 — [LED] [기호] [글자]
         TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.bgPlay, pxPerUnit, { units(it) }) { actions.onBackground() }
         TopKey(Modifier.at(KEY_FS), inBand(KEY_FS), 1, "FULL SCREEN", state.fullScreen, pxPerUnit, { units(it) }) { actions.onFullScreen() }
+        TopKey(Modifier.at(KEY_SH), inBand(KEY_SH), 2, "SHUFFLE", state.shuffle, pxPerUnit, { units(it) }) { actions.onShuffle() }
 
         // 카운터 숫자 창을 길게 누르면 카운터 0 (예전 RESET)
         if (inBand(COUNTER_WINDOW)) {
@@ -550,7 +553,10 @@ private fun PhotoBand(
     }
 }
 
-/** 맨 위 작은 건반 — 왼쪽 LED, 기호, 글자. 켜지면 셋 다 주황 */
+/**
+ * 맨 위 작은 건반 — [LED] [기호] [글자]. 세 건반 모두 LED·기호는 같은 자리,
+ * 글자는 같은 폭에 고르게 펼친다(짧은 SHUFFLE 는 글자 사이가 넓어진다). 켜지면 셋 다 주황.
+ */
 @Composable
 private fun TopKey(
     modifier: Modifier,
@@ -559,13 +565,17 @@ private fun TopKey(
     label: String,
     lit: Boolean,
     pxPerUnit: Float,
-    units: (Float) -> androidx.compose.ui.unit.TextUnit,
+    @Suppress("UNUSED_PARAMETER") units: (Float) -> androidx.compose.ui.unit.TextUnit,
     onTap: () -> Unit,
 ) {
     if (!show) return
-    val density = LocalDensity.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
+        }
+    }
     Box(
         modifier
             .graphicsLayer { translationY = if (pressed) 3f * pxPerUnit else 0f }
@@ -577,7 +587,7 @@ private fun TopKey(
         Canvas(Modifier.fillMaxSize()) {
             val s = pxPerUnit
             val cy = size.height / 2f
-            // LED
+            // LED — 왼쪽 같은 자리
             val led = Offset(26f * s, cy)
             if (lit) {
                 drawCircle(
@@ -593,35 +603,59 @@ private fun TopKey(
             if (lit) {
                 drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3f * s, led.y - 4f * s), size = Size(5f * s, 3f * s), cornerRadius = CornerRadius(1f * s))
             }
-            // 기호
+            // 기호 — 같은 자리
             val col = if (lit) Palette.amber else Color(0xFFCDC8BE)
             val cx = 64f * s
-            if (kind == 0) {
-                val p = Path().apply {
-                    moveTo(cx - 11f * s, cy - 10f * s); lineTo(cx + 11f * s, cy - 10f * s); lineTo(cx, cy + 3.5f * s); close()
+            val w = 3f * s
+            when (kind) {
+                0 -> {
+                    val p = Path().apply {
+                        moveTo(cx - 11f * s, cy - 10f * s); lineTo(cx + 11f * s, cy - 10f * s); lineTo(cx, cy + 3.5f * s); close()
+                    }
+                    drawPath(p, col)
+                    drawRect(col, topLeft = Offset(cx - 12f * s, cy + 7f * s), size = Size(24f * s, 3.5f * s))
                 }
-                drawPath(p, col)
-                drawRect(col, topLeft = Offset(cx - 12f * s, cy + 7f * s), size = Size(24f * s, 3.5f * s))
-            } else {
-                val a = 12f * s
-                val b = 9.5f * s
-                val l = 7f * s
-                val w = 3f * s
-                for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
-                    val x = cx + sx * a
-                    val y = cy + sy * b
-                    drawLine(col, Offset(x, y), Offset(x - sx * l, y), w)
-                    drawLine(col, Offset(x, y), Offset(x, y - sy * l), w)
+                1 -> {
+                    val a = 12f * s
+                    val b = 9.5f * s
+                    val l = 7f * s
+                    for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+                        val x = cx + sx * a
+                        val y = cy + sy * b
+                        drawLine(col, Offset(x, y), Offset(x - sx * l, y), w)
+                        drawLine(col, Offset(x, y), Offset(x, y - sy * l), w)
+                    }
+                }
+                else -> {
+                    // 섞기(⤨) — 엇갈린 두 줄과 화살촉
+                    fun seg(x1: Float, y1: Float, x2: Float, y2: Float) =
+                        drawLine(col, Offset(cx + x1 * s, cy + y1 * s), Offset(cx + x2 * s, cy + y2 * s), w)
+                    seg(-13f, -8f, -4f, -8f); seg(-4f, -8f, 6f, 8f); seg(6f, 8f, 10f, 8f)
+                    seg(-13f, 8f, -4f, 8f); seg(-4f, 8f, 6f, -8f); seg(6f, -8f, 10f, -8f)
+                    fun head(y: Float) = drawPath(
+                        Path().apply {
+                            moveTo(cx + 9f * s, cy + (y - 5f) * s); lineTo(cx + 15f * s, cy + y * s); lineTo(cx + 9f * s, cy + (y + 5f) * s); close()
+                        },
+                        col,
+                    )
+                    head(-8f); head(8f)
                 }
             }
+            // 글자 — 92 ~ (폭-20) 칸에 고르게 펼친다
+            paint.textSize = 16f * s
+            paint.color = (if (lit) Color(0xFFE1AA5F) else Color(0xFFBEB8AE)).toArgb()
+            val left = 92f * s
+            val right = size.width - 20f * s
+            val widths = label.map { paint.measureText(it.toString()) }
+            val gap = if (label.length > 1) ((right - left) - widths.sum()) / (label.length - 1) else 0f
+            val fm = paint.fontMetrics
+            val baseline = cy - (fm.ascent + fm.descent) / 2f
+            var x = left
+            label.forEachIndexed { i, ch ->
+                drawContext.canvas.nativeCanvas.drawText(ch.toString(), x, baseline, paint)
+                x += widths[i] + gap
+            }
         }
-        Text(
-            label,
-            color = if (lit) Color(0xFFE1AA5F) else Color(0xFFBEB8AE),
-            fontSize = units(17f),
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.CenterStart).padding(start = with(density) { (88f * pxPerUnit).toDp() }),
-        )
     }
 }
 
