@@ -76,6 +76,8 @@ data class UiState(
     val message: String? = null,
     /** 상태바·내비게이션 바를 숨긴 전체 화면인지 */
     val fullScreen: Boolean = false,
+    /** 백그라운드 재생 켜짐 — BACKGROUND 건반 LED */
+    val bgPlay: Boolean = true,
     /** 끊김 기록 창이 열렸는지 (MADE IN HSH·카운터를 길게 누르면) */
     val logOpen: Boolean = false,
     val logLines: List<String> = emptyList(),

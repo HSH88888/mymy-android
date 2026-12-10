@@ -64,9 +64,11 @@ class TapeController private constructor(private val app: Context) {
         saved.forEach { known[it.id] = it }
         val last = saved.firstOrNull { it.id == store.lastTapeId() } ?: saved.firstOrNull()
         val offsetMin = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
-        run(Brain.send("init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0"))
+        val bg = prefs.getBoolean("bg", true)
+        PlaybackService.keepOnExit = bg
+        run(Brain.send("init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0", if (bg) "1" else "0"))
         last?.let { Brain.send("select", it.id) }
-        state = UiState(rack = saved, tape = last, fullScreen = Brain.last.fullScreen)
+        state = UiState(rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg)
         if (!NativeEngine.available) {
             state = state.copy(message = "판단 엔진(.so)을 불러오지 못했어요: ${NativeEngine.loadError}")
         }
@@ -166,6 +168,9 @@ class TapeController private constructor(private val app: Context) {
 
     fun onScreenShown() = run(Brain.send("shown"))
 
+    /** 앱 화면을 떠났다 — 백그라운드 재생이 꺼져 있으면 Rust 가 멈추라고 한다 */
+    fun onScreenLeft() = run(Brain.send("left"))
+
     // ------------------------------------------------------------------ 화면 버튼 → Rust
 
     val actions = TapeActions(
@@ -195,7 +200,8 @@ class TapeController private constructor(private val app: Context) {
         onStop = { run(Brain.send("stop")) },
         onReset = { run(Brain.send("reset")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
-        onBackground = { run(Brain.send("background")) },
+        // BACKGROUND 건반 = 백그라운드 재생 켜고 끄기 (홈으로 보내는 버튼이 아님)
+        onBackground = { run(Brain.send("bgplay")) },
         onFullScreen = { run(Brain.send("fullscreen")) },
         onShowLog = { state = state.copy(logOpen = true, logLines = DebugLog.snapshot()) },
         onHideLog = { state = state.copy(logOpen = false) },
@@ -222,6 +228,11 @@ class TapeController private constructor(private val app: Context) {
                     host?.applyFullScreen(on)
                 }
                 "BACKGROUND" -> host?.goBackground()
+                "BGPLAY" -> {
+                    val on = value == "1"
+                    prefs.edit().putBoolean("bg", on).apply()
+                    PlaybackService.keepOnExit = on
+                }
             }
         }
         val s = Brain.last
@@ -231,6 +242,7 @@ class TapeController private constructor(private val app: Context) {
             positionMs = s.counterMs,
             durationMs = s.durationMs,
             fullScreen = s.fullScreen,
+            bgPlay = s.bgPlay,
         )
     }
 

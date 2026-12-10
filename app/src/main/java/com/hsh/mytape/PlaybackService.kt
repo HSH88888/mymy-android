@@ -171,8 +171,11 @@ class PlaybackService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        MediaControls.onCommand?.invoke("pause")
-        stopSelf()
+        // 최근 앱에서 지워도: 백그라운드 재생이 켜져 있으면 계속, 꺼져 있으면 멈춘다
+        if (!keepOnExit) {
+            MediaControls.onCommand?.invoke("pause")
+            stopSelf()
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -200,6 +203,10 @@ class PlaybackService : Service() {
         @Volatile
         var running = false
             private set
+
+        /** BACKGROUND 건반 — 켜져 있으면 앱을 닫아도 재생을 이어 간다 */
+        @Volatile
+        var keepOnExit = true
 
         fun send(context: Context, title: String, artist: String, playing: Boolean) {
             val i = Intent(context, PlaybackService::class.java)

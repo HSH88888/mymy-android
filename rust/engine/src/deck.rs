@@ -45,6 +45,8 @@ pub struct Deck {
     last_error_at: i64,
     polling: bool,
     fullscreen: bool,
+    /// 백그라운드 재생 — 켜져 있으면 앱을 나가도 계속, 꺼져 있으면 앱을 나가면 멈춤
+    bg_play: bool,
     tz_offset_min: i64,
     log: VecDeque<String>,
 }
@@ -85,7 +87,7 @@ fn ids(s: Option<&&str>) -> Vec<String> {
 
 impl Deck {
     pub fn new() -> Self {
-        Deck { tz_offset_min: 9 * 60, ..Default::default() }
+        Deck { tz_offset_min: 9 * 60, bg_play: true, ..Default::default() }
     }
 
     /// 사건 하나를 받아 할 일을 돌려준다
@@ -96,9 +98,12 @@ impl Deck {
         let mut out = Out::default();
         match name {
             "init" => {
-                // init \t 시간대(분) \t 전체화면(0/1)
+                // init \t 시간대(분) \t 전체화면(0/1) \t 백그라운드재생(0/1) \t now
                 self.tz_offset_min = num(parts.get(1));
                 self.fullscreen = flag(parts.get(2));
+                if parts.len() >= 5 {
+                    self.bg_play = flag(parts.get(3));
+                }
             }
             // select \t id — 앱을 열었을 때 화면에 보일 마지막 테이프 (장착은 안 함)
             "select" => {
@@ -232,6 +237,22 @@ impl Deck {
                 }
                 self.note(now, "화면 보임");
             }
+            // bgplay — BACKGROUND 건반: 백그라운드 재생 켜고 끄기
+            "bgplay" => {
+                self.bg_play = !self.bg_play;
+                out.push("BGPLAY", if self.bg_play { "1" } else { "0" });
+                self.note(now, if self.bg_play { "백그라운드 재생 켬 (앱을 나가도 계속)" } else { "백그라운드 재생 끔 (앱을 나가면 멈춤)" });
+            }
+            // left — 앱 화면을 떠났다 (홈·다른 앱·화면 끔·앱 닫기)
+            "left" => {
+                if !self.bg_play && self.loaded && (self.want || self.playing) {
+                    self.note(now, "백그라운드 재생 꺼짐 — 앱을 떠나 멈춤");
+                    self.set_want(false, now, &mut out);
+                    out.push("JS", "pause");
+                } else {
+                    self.note(now, "앱 떠남");
+                }
+            }
             "fullscreen" => {
                 self.fullscreen = !self.fullscreen;
                 out.push("FULLSCREEN", if self.fullscreen { "1" } else { "0" });
@@ -298,7 +319,7 @@ impl Deck {
         out.push(
             "STATE",
             &format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 counter,
                 self.dur,
                 self.playing as u8,
@@ -307,6 +328,7 @@ impl Deck {
                 self.fullscreen as u8,
                 self.current.as_deref().unwrap_or(""),
                 self.loaded as u8,
+                self.bg_play as u8,
             ),
         );
         out.lines.join("\n")
@@ -693,6 +715,21 @@ mod tests {
         let out = d.handle(&format!("next\t{}", T0 + 1000));
         assert!(actions(&out).contains(&"LOAD\tAAA".to_string()));
         assert!(!actions(&out).iter().any(|l| l == "SERVICE\t0"));
+    }
+
+    #[test]
+    fn leaving_app_pauses_only_when_background_play_off() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tAAA\tAAA\t{T0}"));
+        d.handle(&format!("poll\t5000\t200000\t1\t1\t0\t{}", T0 + 6000));
+        let out = d.handle(&format!("left\t{}", T0 + 7000));
+        assert!(!actions(&out).contains(&"JS\tpause".to_string()), "켜져 있으면 계속");
+        let out = d.handle(&format!("bgplay\t{}", T0 + 8000));
+        assert!(actions(&out).contains(&"BGPLAY\t0".to_string()));
+        assert_eq!(state(&out)[9], "0");
+        let out = d.handle(&format!("left\t{}", T0 + 9000));
+        assert!(actions(&out).contains(&"JS\tpause".to_string()), "꺼져 있으면 멈춤");
+        assert!(actions(&out).contains(&"SERVICE\t0".to_string()));
     }
 
     #[test]

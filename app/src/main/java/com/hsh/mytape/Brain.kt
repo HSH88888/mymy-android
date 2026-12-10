@@ -18,6 +18,8 @@ object Brain {
         val fullScreen: Boolean = false,
         val currentId: String = "",
         val loaded: Boolean = false,
+        /** 백그라운드 재생 켜짐 (앱을 나가도 계속) */
+        val bgPlay: Boolean = true,
     )
 
     @Volatile
@@ -85,6 +87,7 @@ object Brain {
         return State(
             counterMs = l(0), durationMs = l(1), playing = b(2), want = b(3),
             loading = b(4), fullScreen = b(5), currentId = p.getOrNull(6) ?: "", loaded = b(7),
+            bgPlay = p.getOrNull(8)?.let { it == "1" } ?: true,
         )
     }
 }

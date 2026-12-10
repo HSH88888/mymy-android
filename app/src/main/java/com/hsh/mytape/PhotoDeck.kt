@@ -458,7 +458,7 @@ private fun PhotoBand(
         }
 
         // 맨 위 건반 2개 — [LED] [기호] [글자]
-        TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.playing, pxPerUnit, { units(it) }) { actions.onBackground() }
+        TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.bgPlay, pxPerUnit, { units(it) }) { actions.onBackground() }
         TopKey(Modifier.at(KEY_FS), inBand(KEY_FS), 1, "FULL SCREEN", state.fullScreen, pxPerUnit, { units(it) }) { actions.onFullScreen() }
 
         // MADE IN HSH · 카운터 창을 길게 누르면 끊김 기록

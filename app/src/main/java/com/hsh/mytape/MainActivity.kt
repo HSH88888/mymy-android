@@ -162,6 +162,12 @@ class MainActivity : ComponentActivity(), TapeController.Host {
         window.decorView.postDelayed({ tapes.simPlay(id) }, 3000)
     }
 
+    override fun onStop() {
+        super.onStop()
+        // 앱을 떠남 (홈·다른 앱·화면 끔) — 백그라운드 재생이 꺼져 있으면 멈춘다
+        if (!isChangingConfigurations) tapes.onScreenLeft()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleSim(intent)
