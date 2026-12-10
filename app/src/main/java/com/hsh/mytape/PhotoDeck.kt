@@ -246,7 +246,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
                 MessageLine(state, actions)
                 Spacer(Modifier.height(peek))
             }
-            BottomRack(state, actions, peek)
+            BottomRack(state, actions, peek, images)
         }
         LogOverlay(state, actions)
     }
@@ -769,6 +769,48 @@ private fun PressKey(modifier: Modifier, radiusUnits: Float, pxPerUnit: Float, o
     )
 }
 
+/** 랙 머리의 금속 판 — 카세트 바탕과 같은 브러시드 금속 + 안쪽 홈 테두리 + 양쪽 나사 */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.metalPlate(images: DeckImages) {
+    val img = images.metal
+    val w = size.width
+    val th = img.height * w / img.width
+    var y = 0f
+    var flip = false
+    while (y < size.height) {
+        withTransform({ if (flip) scale(1f, -1f, pivot = Offset(w / 2, y + th / 2)) }) {
+            drawImage(img, dstOffset = IntOffset(0, y.roundToInt()), dstSize = IntSize(w.roundToInt(), th.roundToInt() + 1), filterQuality = FilterQuality.High)
+        }
+        y += th
+        flip = !flip
+    }
+    drawRect(Color.Black.copy(alpha = 0.15f))
+    // 윗모서리 빛
+    drawLine(Color(0xFF78736C), Offset(0f, 0.5f), Offset(w, 0.5f), 1.dp.toPx())
+    // 안쪽 홈 테두리 (위아래 여백 같게)
+    val inset = 6.dp.toPx()
+    val side = 4.dp.toPx()
+    drawRoundRect(
+        Color(0xFF0A0A0A), topLeft = Offset(side, inset), size = Size(w - 2 * side, size.height - 2 * inset),
+        cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()),
+    )
+    drawRoundRect(
+        Color(0xFF5F5C56), topLeft = Offset(side + 1.5.dp.toPx(), inset + 1.5.dp.toPx()),
+        size = Size(w - 2 * side - 3.dp.toPx(), size.height - 2 * inset - 3.dp.toPx()),
+        cornerRadius = CornerRadius(7.dp.toPx()), style = Stroke(1.dp.toPx()),
+    )
+    // 양쪽 나사
+    val cy = size.height / 2
+    val r = 6.dp.toPx()
+    for (sx in listOf(16.dp.toPx(), w - 16.dp.toPx())) {
+        val c = Offset(sx, cy)
+        drawCircle(Color(0xFF28282A), radius = r, center = c)
+        drawCircle(Color(0xFF6E6C68), radius = r, center = c, style = Stroke(1.dp.toPx()))
+        val k = r * 0.66f
+        drawLine(Color(0xFF0F0F0F), Offset(c.x - k, c.y), Offset(c.x + k, c.y), 2.dp.toPx())
+        drawLine(Color(0xFF0F0F0F), Offset(c.x, c.y - k), Offset(c.x, c.y + k), 2.dp.toPx())
+    }
+}
+
 // ------------------------------------------------------------------ 아래에서 올리는 랙
 
 /**
@@ -776,7 +818,7 @@ private fun PressKey(modifier: Modifier, radiusUnits: Float, pxPerUnit: Float, o
  * 위로 밀거나 누르면 올라오고, 아래로 내리거나 바깥·뒤로가기를 누르면 들어간다.
  */
 @Composable
-private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp) {
+private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp, images: DeckImages) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val sheetH = maxHeight * 0.8f
@@ -822,26 +864,19 @@ private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp) {
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF26231F), Color(0xFF15120E)))),
         ) {
-            // 손잡이 — 끌어서 올리고 내린다
-            Column(
+            // 금속 판 (손잡이 대신) — 판 전체를 밀어 올리고 내리거나 눌러서 열고 닫는다
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .height(peek)
+                    .drawBehind { metalPlate(images) }
                     .draggable(drag, Orientation.Vertical, onDragStopped = { v -> settle(v) })
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         actions.onToggleList()
                     },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .size(40.dp, 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFF6B655C)),
-                )
-                Spacer(Modifier.height(5.dp))
-                // "▼ 내 테이프 · 44 [전체] [A] [B]…" — 가운데 정렬, 탭을 누르면 그 목록만 (닫혀 있으면 열림)
+                // "▼ 내 테이프 · 44 [전체] [A] [B]…" — 판 가운데 (위아래 여백 같게)
                 RackTabs(state, actions, arrow = if (state.listOpen) "▼" else "▲", onTitle = { actions.onToggleList() })
             }
             Box(
