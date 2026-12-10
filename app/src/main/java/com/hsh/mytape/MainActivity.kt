@@ -146,6 +146,8 @@ class MainActivity : ComponentActivity(), TapeController.Host {
             "화면 바뀜 ${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp " +
                 (if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) "가로" else "세로"),
         )
+        // 폴드 접기·펴기 — 그 화면 종류에 저장해 둔 세로 고정을 바로 건다
+        tapes.onScreenSize(newConfig.screenWidthDp, newConfig.screenHeightDp)
     }
 
     override fun askNotificationPermission() {

@@ -125,6 +125,8 @@ data class UiState(
     val repeatOne: Boolean = false,
     /** 랜덤 — SHUFFLE 버튼 LED */
     val shuffle: Boolean = false,
+    /** 재생 방식 — S 셔플, A 전체 반복, O 한 번만(ONE WAY) */
+    val mode: String = "A",
     /** 끊김 기록 창이 열렸는지 (MADE IN HSH·카운터를 길게 누르면) */
     val logOpen: Boolean = false,
     /** 내 테이프 탭 — "" 이면 전체, 아니면 A~G */

@@ -266,9 +266,6 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
         // 위 시계줄·아래 버튼줄은 FULL SCREEN 건반만 정한다 (가로에서도 억지로 숨기지 않는다)
         SystemBars(hidden = state.fullScreen, fullScreenKey = state.fullScreen)
-        // 세로 고정은 Rust 가 판단 (화면 비율로 길쭉한지 + 그 화면 종류의 PORTRAIT LOCK).
-        // 화면 크기가 바뀔 때마다(접기·펼치기) Rust 상태를 다시 읽어 그 화면의 고정 여부를 매번 다시 건다
-        LaunchedEffect(plan) { actions.onRefresh() }
         if (plan.side) {
             // 데크(사진)를 화면 높이에 딱 맞추고, 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 붙인다.
             // 바탕은 전부 데크와 같은 금속 결 — 이음매·빈 곳이 보이지 않게
@@ -322,20 +319,6 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
             BottomRack(state, actions, peek, images)
         }
         LogOverlay(state, actions)
-    }
-}
-
-/** 화면 돌리기 허락/세로 고정 (허락이면 폰의 '자동 회전'이 꺼져 있어도 기울이는 대로 돈다) */
-@Composable
-private fun Rotation(allow: Boolean) {
-    val view = androidx.compose.ui.platform.LocalView.current
-    LaunchedEffect(allow) {
-        var ctx = view.context
-        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
-        val activity = ctx as? android.app.Activity ?: return@LaunchedEffect
-        val want = if (allow) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        if (activity.requestedOrientation != want) activity.requestedOrientation = want
     }
 }
 
@@ -617,7 +600,13 @@ private fun PhotoBand(
         // 맨 위 건반 2개 — [LED] [기호] [글자]
         TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.bgPlay, pxPerUnit, { units(it) }) { actions.onBackground() }
         TopKey(Modifier.at(KEY_FS), inBand(KEY_FS), 1, "FULL SCREEN", state.fullScreen, pxPerUnit, { units(it) }) { actions.onFullScreen() }
-        TopKey(Modifier.at(KEY_SH), inBand(KEY_SH), 2, "SHUFFLE", state.shuffle, pxPerUnit, { units(it) }) { actions.onShuffle() }
+        // 재생 방식 건반 — 누를 때마다 SHUFFLE → REPEAT ALL → ONE WAY (늘 셋 중 하나라 불은 늘 켜짐)
+        val (modeLabel, modeIcon) = when (state.mode) {
+            "S" -> "SHUFFLE" to 0
+            "O" -> "ONE WAY" to 2
+            else -> "REPEAT ALL" to 1
+        }
+        TopKey(Modifier.at(KEY_SH), inBand(KEY_SH), modeIcon, modeLabel, true, pxPerUnit, { units(it) }, modeKey = true) { actions.onShuffle() }
         TopKey(Modifier.at(KEY_PL), inBand(KEY_PL), 3, "PORTRAIT LOCK", state.portraitLock, pxPerUnit, { units(it) }) { actions.onPortraitLock() }
 
         // 카운터 숫자 창을 길게 누르면 카운터 0 (예전 RESET)
@@ -721,6 +710,7 @@ private fun TopKey(
     lit: Boolean,
     pxPerUnit: Float,
     @Suppress("UNUSED_PARAMETER") units: (Float) -> androidx.compose.ui.unit.TextUnit,
+    modeKey: Boolean = false,
     onTap: () -> Unit,
 ) {
     if (!show) return
@@ -757,6 +747,75 @@ private fun TopKey(
             )
             if (lit) {
                 drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3f * s, led.y - 4f * s), size = Size(5f * s, 3f * s), cornerRadius = CornerRadius(1f * s))
+            }
+            if (modeKey) {
+                // 재생 방식 건반 — 기호 자리는 고정, 글자는 가장 긴 REPEAT ALL 폭에 맞춰 펼친다
+                paint.textSize = TOP_KEY_TEXT * s
+                paint.color = Color(0xFFE1AA5F).toArgb()
+                val track0 = TOP_KEY_TEXT * 0.2f * s
+                val longest = "REPEAT ALL"
+                val span = longest.sumOf { paint.measureText(it.toString()).toDouble() }.toFloat() + track0 * (longest.length - 1)
+                val iconW = 20f * s
+                val iconGap = 9f * s
+                val a0 = 38f * s
+                val a1 = size.width - 18f * s
+                val gx = a0 + ((a1 - a0) - (iconW + iconGap + span)) / 2f
+                val col = Color(0xFFE1AA5F)
+                val sw = 2.2f * s
+                fun ln(x1: Float, y1: Float, x2: Float, y2: Float) =
+                    drawLine(col, Offset(gx + x1 * s, cy + y1 * s), Offset(gx + x2 * s, cy + y2 * s), sw)
+                when (kind) {
+                    0 -> { // ⤨ 섞기
+                        ln(0f, -6f, 5f, -6f); ln(5f, -6f, 12f, 6f); ln(12f, 6f, 15f, 6f)
+                        ln(0f, 6f, 5f, 6f); ln(5f, 6f, 12f, -6f); ln(12f, -6f, 15f, -6f)
+                        for (yy in listOf(-6f, 6f)) drawPath(
+                            Path().apply {
+                                moveTo(gx + 14f * s, cy + (yy - 4f) * s); lineTo(gx + 19f * s, cy + yy * s); lineTo(gx + 14f * s, cy + (yy + 4f) * s); close()
+                            },
+                            col,
+                        )
+                    }
+                    1 -> { // ↻ 전체 반복
+                        val r = 6.5f * s
+                        val c = Offset(gx + 9f * s, cy)
+                        drawArc(col, 70f, 270f, false, topLeft = Offset(c.x - r, c.y - r), size = Size(2 * r, 2 * r), style = Stroke(sw))
+                        val t = Math.toRadians(340.0)
+                        val px = c.x + r * kotlin.math.cos(t).toFloat()
+                        val py = c.y + r * kotlin.math.sin(t).toFloat()
+                        val tx = -kotlin.math.sin(t).toFloat()
+                        val ty = kotlin.math.cos(t).toFloat()
+                        val nx = kotlin.math.cos(t).toFloat()
+                        val ny = kotlin.math.sin(t).toFloat()
+                        drawPath(
+                            Path().apply {
+                                moveTo(px + tx * 5f * s, py + ty * 5f * s)
+                                lineTo(px + nx * 4f * s, py + ny * 4f * s)
+                                lineTo(px - nx * 4f * s, py - ny * 4f * s)
+                                close()
+                            },
+                            col,
+                        )
+                    }
+                    else -> { // →| 한 번만
+                        ln(0f, 0f, 13f, 0f)
+                        drawPath(
+                            Path().apply { moveTo(gx + 12f * s, cy - 5f * s); lineTo(gx + 18f * s, cy); lineTo(gx + 12f * s, cy + 5f * s); close() },
+                            col,
+                        )
+                        ln(19.5f, -6f, 19.5f, 6f)
+                    }
+                }
+                val t0 = gx + iconW + iconGap
+                val ws = label.map { paint.measureText(it.toString()) }
+                val g = if (label.length > 1) (span - ws.sum()) / (label.length - 1) else 0f
+                val fm = paint.fontMetrics
+                val baseline = cy - (fm.ascent + fm.descent) / 2f
+                var x = t0
+                label.forEachIndexed { i, ch ->
+                    drawContext.canvas.nativeCanvas.drawText(ch.toString(), x, baseline, paint)
+                    x += ws[i] + g
+                }
+                return@Canvas
             }
             // 글자 — 네 건반 모두 같은 크기·같은 자간, LED 오른쪽 칸(38 ~ 폭-18)의 가운데
             paint.textSize = TOP_KEY_TEXT * s
