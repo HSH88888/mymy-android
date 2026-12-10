@@ -32,6 +32,8 @@ object Brain {
         val remain: Boolean = false,
         /** 숫자판에 보일 시간 (지난 시간 또는 남은 시간) */
         val shownMs: Long = 0,
+        /** PORTRAIT LOCK — 지금 화면이 세로 고정인지 */
+        val portraitLock: Boolean = false,
     )
 
     @Volatile
@@ -115,6 +117,7 @@ object Brain {
             sideB = p.getOrNull(12) == "B",
             remain = b(13),
             shownMs = p.getOrNull(14)?.toLongOrNull() ?: l(0),
+            portraitLock = b(15),
         )
     }
 }

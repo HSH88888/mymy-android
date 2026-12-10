@@ -134,9 +134,11 @@ private val REPEAT_BTN = Spot(672f, 1036f, 140f, 60f)
 private val REPEAT_LED = Offset(701f, 1062f)
 private val COUNTER_LABEL = Spot(100f, 1036f, 170f, 60f)
 // 맨 위 건반 3개 — 같은 크기, 양쪽 여백 같게
-private val KEY_BG = Spot(55f, 38f, 262f, 76f)
-private val KEY_FS = Spot(339f, 38f, 262f, 76f)
-private val KEY_SH = Spot(623f, 38f, 262f, 76f)
+// 맨 위 건반 4개 — 같은 폭(191.25)·같은 간격(22), 양끝 여백 그대로
+private val KEY_BG = Spot(55f, 38f, 191.25f, 76f)
+private val KEY_FS = Spot(268.25f, 38f, 191.25f, 76f)
+private val KEY_SH = Spot(481.5f, 38f, 191.25f, 76f)
+private val KEY_PL = Spot(694.75f, 38f, 191.25f, 76f)
 private val MADE_IN = Spot(736f, 1566f, 170f, 56f)
 private val COUNTER_WINDOW = Spot(340f, 1032f, 262f, 72f)
 private val LED = Offset(135f, 1066f)
@@ -264,8 +266,9 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
         // 위 시계줄·아래 버튼줄은 FULL SCREEN 건반만 정한다 (가로에서도 억지로 숨기지 않는다)
         SystemBars(hidden = state.fullScreen, fullScreenKey = state.fullScreen)
-        // 길쭉한 화면(일반 폰·폴드 접은 화면)은 세로 고정, 폴드 펼친 화면·태블릿은 돌아감 — Rust 가 화면 비율로 판단
+        // 세로 고정은 Rust 가 판단 (화면 비율로 길쭉한지 + 그 화면 종류의 PORTRAIT LOCK)
         Rotation(allow = plan.rotate)
+        LaunchedEffect(plan) { actions.onRefresh() }
         if (plan.side) {
             // 데크(사진)를 화면 높이에 딱 맞추고, 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 붙인다.
             // 바탕은 전부 데크와 같은 금속 결 — 이음매·빈 곳이 보이지 않게
@@ -322,7 +325,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
     }
 }
 
-/** 화면 돌리기 허락/세로 고정 (허락이면 폰의 '자동 회전' 설정을 그대로 따른다) */
+/** 화면 돌리기 허락/세로 고정 (허락이면 폰의 '자동 회전'이 꺼져 있어도 기울이는 대로 돈다) */
 @Composable
 private fun Rotation(allow: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
@@ -330,7 +333,7 @@ private fun Rotation(allow: Boolean) {
         var ctx = view.context
         while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
         val activity = ctx as? android.app.Activity ?: return@LaunchedEffect
-        val want = if (allow) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val want = if (allow) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         if (activity.requestedOrientation != want) activity.requestedOrientation = want
     }
@@ -615,6 +618,7 @@ private fun PhotoBand(
         TopKey(Modifier.at(KEY_BG), inBand(KEY_BG), 0, "BACKGROUND", state.bgPlay, pxPerUnit, { units(it) }) { actions.onBackground() }
         TopKey(Modifier.at(KEY_FS), inBand(KEY_FS), 1, "FULL SCREEN", state.fullScreen, pxPerUnit, { units(it) }) { actions.onFullScreen() }
         TopKey(Modifier.at(KEY_SH), inBand(KEY_SH), 2, "SHUFFLE", state.shuffle, pxPerUnit, { units(it) }) { actions.onShuffle() }
+        TopKey(Modifier.at(KEY_PL), inBand(KEY_PL), 3, "PORTRAIT LOCK", state.portraitLock, pxPerUnit, { units(it) }) { actions.onPortraitLock() }
 
         // 카운터 숫자 창을 길게 누르면 카운터 0 (예전 RESET)
         if (inBand(COUNTER_WINDOW)) {
@@ -738,8 +742,8 @@ private fun TopKey(
         Canvas(Modifier.fillMaxSize()) {
             val s = pxPerUnit
             val cy = size.height / 2f
-            // LED — 왼쪽 같은 자리
-            val led = Offset(26f * s, cy)
+            // LED — 네 건반 모두 같은 자리
+            val led = Offset(22f * s, cy)
             if (lit) {
                 drawCircle(
                     Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.55f), Color.Transparent), center = led, radius = 20f * s),
@@ -754,61 +758,27 @@ private fun TopKey(
             if (lit) {
                 drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3f * s, led.y - 4f * s), size = Size(5f * s, 3f * s), cornerRadius = CornerRadius(1f * s))
             }
-            // 기호 — 같은 자리
-            val col = if (lit) Palette.amber else Color(0xFFCDC8BE)
-            val cx = 64f * s
-            val w = 3f * s
-            when (kind) {
-                0 -> {
-                    val p = Path().apply {
-                        moveTo(cx - 11f * s, cy - 10f * s); lineTo(cx + 11f * s, cy - 10f * s); lineTo(cx, cy + 3.5f * s); close()
-                    }
-                    drawPath(p, col)
-                    drawRect(col, topLeft = Offset(cx - 12f * s, cy + 7f * s), size = Size(24f * s, 3.5f * s))
-                }
-                1 -> {
-                    val a = 12f * s
-                    val b = 9.5f * s
-                    val l = 7f * s
-                    for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
-                        val x = cx + sx * a
-                        val y = cy + sy * b
-                        drawLine(col, Offset(x, y), Offset(x - sx * l, y), w)
-                        drawLine(col, Offset(x, y), Offset(x, y - sy * l), w)
-                    }
-                }
-                else -> {
-                    // 섞기(⤨) — 엇갈린 두 줄과 화살촉
-                    fun seg(x1: Float, y1: Float, x2: Float, y2: Float) =
-                        drawLine(col, Offset(cx + x1 * s, cy + y1 * s), Offset(cx + x2 * s, cy + y2 * s), w)
-                    seg(-13f, -8f, -4f, -8f); seg(-4f, -8f, 6f, 8f); seg(6f, 8f, 10f, 8f)
-                    seg(-13f, 8f, -4f, 8f); seg(-4f, 8f, 6f, -8f); seg(6f, -8f, 10f, -8f)
-                    fun head(y: Float) = drawPath(
-                        Path().apply {
-                            moveTo(cx + 9f * s, cy + (y - 5f) * s); lineTo(cx + 15f * s, cy + y * s); lineTo(cx + 9f * s, cy + (y + 5f) * s); close()
-                        },
-                        col,
-                    )
-                    head(-8f); head(8f)
-                }
-            }
-            // 글자 — 92 ~ (폭-20) 칸에 고르게 펼친다
-            paint.textSize = 16f * s
+            // 글자 — 네 건반 모두 같은 크기·같은 자간, LED 오른쪽 칸(38 ~ 폭-18)의 가운데
+            paint.textSize = TOP_KEY_TEXT * s
             paint.color = (if (lit) Color(0xFFE1AA5F) else Color(0xFFBEB8AE)).toArgb()
-            val left = 92f * s
-            val right = size.width - 20f * s
+            val track = TOP_KEY_TEXT * 0.2f * s
             val widths = label.map { paint.measureText(it.toString()) }
-            val gap = if (label.length > 1) ((right - left) - widths.sum()) / (label.length - 1) else 0f
+            val total = widths.sum() + track * (label.length - 1)
+            val left = 38f * s
+            val right = size.width - 18f * s
             val fm = paint.fontMetrics
             val baseline = cy - (fm.ascent + fm.descent) / 2f
-            var x = left
+            var x = left + ((right - left) - total) / 2f
             label.forEachIndexed { i, ch ->
                 drawContext.canvas.nativeCanvas.drawText(ch.toString(), x, baseline, paint)
-                x += widths[i] + gap
+                x += widths[i] + track
             }
         }
     }
 }
+
+/** 위 건반 글자 크기 (사진 단위) — 가장 긴 PORTRAIT LOCK 이 들어가는 크기 */
+private const val TOP_KEY_TEXT = 13.75f
 
 /** 끊김 기록 창 — 최근 기록을 그대로 보여 준다 (화면을 찍어 보내면 원인을 찾을 수 있다) */
 @Composable

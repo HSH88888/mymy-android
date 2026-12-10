@@ -24,6 +24,8 @@ class TapeController private constructor(private val app: Context) {
         fun askNotificationPermission()
         fun goBackground()
         fun applyFullScreen(on: Boolean)
+        /** 화면 돌리기 — true 면 폰을 기울이는 대로 (폰의 자동 회전이 꺼져 있어도), false 면 세로 고정 */
+        fun applyRotation(allow: Boolean)
     }
 
     companion object {
@@ -81,6 +83,7 @@ class TapeController private constructor(private val app: Context) {
             "init", offsetMin.toString(), if (prefs.getBoolean("full", false)) "1" else "0",
             if (bg) "1" else "0", if (rep) "1" else "0", if (shuf) "1" else "0",
             savedTape.toString(), savedSide, if (prefs.getBoolean("remain", false)) "1" else "0",
+            if (prefs.getBoolean("lock_long", true)) "1" else "0", if (prefs.getBoolean("lock_square", false)) "1" else "0",
         ))
         last?.let { Brain.send("select", it.id) }
         state = UiState(
@@ -279,6 +282,8 @@ class TapeController private constructor(private val app: Context) {
         onReset = { run(Brain.send("reset")) },
         onRepeat = { run(Brain.send("repeat")) },
         onCounter = { run(Brain.send("remain")) },
+        onPortraitLock = { run(Brain.send("plock")) },
+        onRefresh = { run(emptyList()) },
         onShuffle = { run(Brain.send("shuffle")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
         onClearMessage = { state = state.copy(message = null) },
@@ -312,6 +317,11 @@ class TapeController private constructor(private val app: Context) {
                 "BACKGROUND" -> host?.goBackground()
                 "REPEAT" -> prefs.edit().putBoolean("repeat", value == "1").apply()
                 "REMAIN" -> prefs.edit().putBoolean("remain", value == "1").apply()
+                "PLOCK" -> prefs.edit()
+                    .putBoolean("lock_long", value.substringBefore('\t') == "1")
+                    .putBoolean("lock_square", value.substringAfter('\t') == "1")
+                    .apply()
+                "ROTATE" -> host?.applyRotation(value == "1")
                 "DUR" -> {
                     // 곡 길이를 알았다 — 내 테이프·검색 결과에 적어 둔다
                     val id = value.substringBefore('\t')
@@ -349,6 +359,7 @@ class TapeController private constructor(private val app: Context) {
             sideB = s.sideB,
             remain = s.remain,
             shownMs = s.shownMs,
+            portraitLock = s.portraitLock,
         )
         val side = if (s.sideB) "B" else "A"
         if (side != savedSide || kotlin.math.abs(s.tapeMs - savedTape) >= 10_000) {
