@@ -34,7 +34,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
-            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|density|uiMode|fontScale"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|colorMode|layoutDirection|touchscreen|locale|fontWeightAdjustment"
             android:windowSoftInputMode="adjustPan"
             android:theme="@style/MyTapeTheme">
             <intent-filter>

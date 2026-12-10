@@ -309,6 +309,7 @@ class PlayerEngine(private val context: Context) {
 
     fun release() {
         stopPolling()
+        currentId = null
         playerWeb?.destroy()
         searchWeb?.destroy()
         playerWeb = null
