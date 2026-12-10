@@ -21,6 +21,21 @@
   var adSince = 0;
   var reloadedFor = '';
   var readySent = false;
+  var lastAdAt = 0;        // 마지막으로 광고를 본 때 — 광고 끝을 곡 끝으로 착각하지 않게
+  var lastContentT = 0;    // 광고가 아닐 때의 곡 위치 — 새로고침해도 이어 듣게
+  var resumeDone = false;
+
+  function videoId() {
+    return (location.search.match(/[?&]v=([\w-]{6,20})/) || [])[1] || '';
+  }
+
+  // 광고 때문에 새로고침했으면 듣던 자리를 기억해 두었다가 이어서 튼다
+  var resumeAt = 0;
+  try {
+    var saved = JSON.parse(sessionStorage.getItem('__mtResume') || 'null');
+    if (saved && saved.id === videoId() && Date.now() - saved.at < 120000) resumeAt = saved.t || 0;
+    sessionStorage.removeItem('__mtResume');
+  } catch (e) {}
 
   function video() {
     var v = document.querySelector('#movie_player video, video.html5-main-video');
@@ -70,11 +85,15 @@
         v.currentTime = Math.max(0, v.duration - 0.25);
       }
     } catch (e) {}
-    // 10초가 넘도록 광고가 계속 붙어 있으면 페이지를 한 번 새로 받는다
+    // 광고가 30초 넘게 안 비키면 페이지를 한 번만 새로 받는다 — 듣던 자리는 기억해 두고 이어서 튼다
     if (!adSince) adSince = Date.now();
-    if (Date.now() - adSince > 10000) {
-      var id = (location.search.match(/[?&]v=([\w-]{6,20})/) || [])[1] || '';
-      if (id && reloadedFor !== id) { reloadedFor = id; adSince = 0; try { location.reload(); } catch (e) {} }
+    if (Date.now() - adSince > 30000) {
+      var id = videoId();
+      if (id && reloadedFor !== id) {
+        reloadedFor = id; adSince = 0;
+        try { sessionStorage.setItem('__mtResume', JSON.stringify({ id: id, t: lastContentT, at: Date.now() })); } catch (e) {}
+        try { location.reload(); } catch (e) {}
+      }
     }
   }
 
@@ -101,6 +120,37 @@
     return null;
   }
 
+  // 유튜브의 "동영상이 일시중지되었습니다. 계속 시청하시겠습니까?" 창 — 있으면 '예'를 누른다
+  var STILL_RE = /(계속\s*시청|시청을\s*계속|일시\s*중지되었|continue\s*watching|still\s*watching|video\s*paused|視聴を続け)/i;
+  var YES_RE = /^\s*(예|네|계속|확인|yes|continue|ok|はい)/i;
+  function stillWatching() {
+    var boxes = document.querySelectorAll('yt-confirm-dialog-renderer, ytm-confirm-dialog-renderer, tp-yt-paper-dialog, ytm-dialog, ytm-bottom-sheet-renderer, [role="dialog"], [role="alertdialog"], .dialog');
+    for (var i = 0; i < boxes.length; i++) {
+      var box = boxes[i];
+      if (!shown(box)) continue;
+      var text = box.innerText || box.textContent || '';
+      if (!STILL_RE.test(text)) continue;
+      var btns = box.querySelectorAll('button, [role="button"], a, yt-button-renderer, ytm-button-renderer');
+      var pick = null;
+      for (var j = 0; j < btns.length; j++) {
+        var t = (btns[j].innerText || btns[j].getAttribute('aria-label') || '').trim();
+        if (YES_RE.test(t)) { pick = btns[j]; break; }
+      }
+      if (!pick && btns.length) pick = btns[btns.length - 1];
+      if (pick) { try { pick.click(); } catch (e) {} return true; }
+    }
+    return false;
+  }
+
+  // 진짜 곡 끝인지 — 광고 중이거나 광고 직후, 곡 끝에서 먼 자리면 끝이 아니다
+  function realEnd(v) {
+    if (adShowing() || adMutedVideo || adSince) return false;
+    if (Date.now() - lastAdAt < 4000) return false;
+    var d = isFinite(v.duration) ? v.duration : 0;
+    if (!(d > 20)) return false;
+    return (v.currentTime || 0) >= d - 2;
+  }
+
   function tick() {
     var v = video();
     if (!v) return;
@@ -108,12 +158,21 @@
     if (!v.__mtEndedHook) {
       v.__mtEndedHook = true;
       v.addEventListener('ended', function () {
+        if (!realEnd(v)) return;
         try { if (window.MyTape && MyTape.onEnded) MyTape.onEnded(); } catch (e) {}
       });
     }
-    if (adShowing()) { skipAd(); return; }
+    if (adShowing()) { lastAdAt = Date.now(); skipAd(); return; }
     endAd();
-    if (wantPlay && v.paused) {
+    if (Date.now() - lastAdAt > 1500) {
+      if (!resumeDone && resumeAt > 1 && isFinite(v.duration) && v.duration > resumeAt + 2) {
+        resumeDone = true;
+        try { v.currentTime = resumeAt; } catch (e) {}
+      }
+      lastContentT = v.currentTime || lastContentT;
+    }
+    if (wantPlay && v.paused && !v.ended) {
+      stillWatching();
       try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
     }
     // 유튜브가 음소거로 틀었으면 소리를 되살린다 (사용자가 직접 소리를 건드리면 그대로 둔다)

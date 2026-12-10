@@ -322,7 +322,13 @@ class PlayerEngine(private val context: Context) {
         fun onSearch(json: String?) = handler.post { parseResults(json) }
 
         @JavascriptInterface
-        fun onEnded() = handler.post { onEnded?.invoke() }
+        fun onEnded() = handler.post {
+            // 광고가 끝난 것을 곡 끝으로 착각하지 않게 — 곡 끝 근처일 때만, 곡을 막 튼 직후는 무시
+            val u = lastUpdate
+            val nearEnd = u.durationMs <= 0 || u.positionMs >= u.durationMs - 5000
+            val justStarted = System.currentTimeMillis() - loadedAt < 5000
+            if (!u.ad && nearEnd && !justStarted) onEnded?.invoke()
+        }
 
         @JavascriptInterface
         fun onProblem(message: String?) = handler.post {

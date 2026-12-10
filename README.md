@@ -65,6 +65,9 @@ export GRADLE_USER_HOME=/workspace/toolchain/gradle-home
 
 ## 폰에서의 재생
 
+- 광고가 끝날 때 생기는 `ended` 는 곡 끝으로 치지 않는다(곡 끝 2초 안·광고 4초 뒤일 때만). 광고가 30초 넘게 버티면 한 번 새로고침하되 듣던 자리에서 이어 튼다.
+- 유튜브의 "계속 시청하시겠습니까?" 창은 자동으로 '예'.
+- 알림·wake/wifi lock 은 영상 순간 상태가 아니라 '듣고 싶은지(wantPlay)'를 따른다 — 곡 바뀜·버퍼링에 잠금이 풀리지 않는다.
 - 화면이 꺼져도 웹뷰가 스스로 멈추지 않게 `onWindowVisibilityChanged` 를 늘 VISIBLE 로 넘긴다.
 - 화면을 떠나도 재생 중이면 상태 확인(폴링)을 계속해 곡이 끝나면 다음 테이프로 넘어간다.
 - 화면에는 보이지 않는 WebView(240×135dp)가 데크 뒤에서 `m.youtube.com/watch?v=…` 를 튼다.

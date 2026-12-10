@@ -41,6 +41,8 @@ class MainActivity : ComponentActivity() {
     private var lastQuery = ""
     private var counterBase by mutableLongStateOf(0L)
     private var servicePlaying = false
+    /** 사용자가 듣고 싶어 하는지 — 잠깐 멈칫(곡 바뀜·광고·버퍼링)해도 true 로 남아 폰·와이파이를 깨워 둔다 */
+    private var wantPlay = false
     private var permissionAsked = false
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -82,14 +84,7 @@ class MainActivity : ComponentActivity() {
             onError = { msg -> state = state.copy(message = msg, listening = false) },
         )
 
-        MediaControls.onCommand = { cmd ->
-            runOnUiThread {
-                when (cmd) {
-                    "play" -> if (state.tape != null) engine.resume() else voice.start()
-                    "pause" -> engine.pause()
-                }
-            }
-        }
+        MediaControls.onCommand = { cmd -> runOnUiThread { mediaCommand(cmd) } }
 
         setContent {
             MyTapeTheme {
@@ -128,12 +123,16 @@ class MainActivity : ComponentActivity() {
                 tape == null -> askMic()
                 // 아직 아무것도 틀지 않았으면(랙에서 고른 테이프) 여기서 장착한다
                 engine.currentTapeId == null -> playTape(tape, state.rack)
-                else -> engine.toggle()
+                else -> {
+                    setWantPlay(!state.playing)
+                    engine.toggle()
+                }
             }
         },
         onRew = { engine.seekBy(-10) },
         onFf = { engine.seekBy(10) },
         onStop = {
+            setWantPlay(false)
             engine.stop()
             counterBase = rawPosition
             state = state.copy(playing = false, positionMs = 0)
@@ -204,8 +203,36 @@ class MainActivity : ComponentActivity() {
         )
         engine.play(tape)
         askNotificationPermission()
+        wantPlay = true
         PlaybackService.send(this, tape.title, tape.channel, true)
         servicePlaying = true
+    }
+
+    private fun mediaCommand(cmd: String) {
+        when (cmd) {
+            "play" -> if (state.tape != null) {
+                setWantPlay(true)
+                if (engine.currentTapeId == null) playTape(state.tape!!, state.rack) else engine.resume()
+            } else {
+                voice.start()
+            }
+            "pause" -> {
+                setWantPlay(false)
+                engine.pause()
+            }
+        }
+    }
+
+    private fun setWantPlay(v: Boolean) {
+        wantPlay = v
+        syncService()
+    }
+
+    /** 알림·잠금은 실제 영상 상태가 아니라 '듣고 싶은지'를 따른다 */
+    private fun syncService() {
+        if (servicePlaying == wantPlay) return
+        servicePlaying = wantPlay
+        state.tape?.let { PlaybackService.send(this, it.title, it.channel, wantPlay) }
     }
 
     private fun playNext() {
@@ -226,10 +253,9 @@ class MainActivity : ComponentActivity() {
             positionMs = (u.positionMs - counterBase).coerceAtLeast(0L),
             durationMs = u.durationMs,
         )
-        if (servicePlaying != u.playing) {
-            servicePlaying = u.playing
-            state.tape?.let { PlaybackService.send(this, it.title, it.channel, u.playing) }
-        }
+        // 유튜브가 스스로 다시 틀었으면(예: 계속 시청 '예') 듣는 중으로 본다
+        if (u.playing && !wantPlay) wantPlay = true
+        syncService()
     }
 
     private fun askNotificationPermission() {
@@ -245,21 +271,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (engine.currentTapeId != null) engine.startPolling()
-        MediaControls.onCommand = { cmd ->
-            runOnUiThread {
-                when (cmd) {
-                    "play" -> if (state.tape != null) engine.resume() else voice.start()
-                    "pause" -> engine.pause()
-                }
-            }
-        }
+        MediaControls.onCommand = { cmd -> runOnUiThread { mediaCommand(cmd) } }
     }
 
     override fun onPause() {
         super.onPause()
         // 화면을 떠나도 소리는 계속 — 재생 중이면 상태 확인도 계속해야
         // 곡이 끝났을 때 다음 테이프로 넘어가고 알림창 재생/일시정지가 맞는다
-        if (!state.playing) engine.stopPolling()
+        if (!wantPlay && !state.playing) engine.stopPolling()
         voice.stop()
     }
 
