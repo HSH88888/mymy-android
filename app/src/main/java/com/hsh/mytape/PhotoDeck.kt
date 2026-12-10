@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
@@ -153,12 +154,28 @@ private fun rememberDeckImages(): DeckImages {
     }
 }
 
-/** 사진과 같은 브러시드 메탈로 빈 곳을 채운다 (사진 맨 위 결을 거울처럼 이어 붙임) */
-@Composable
-private fun Modifier.photoMetal(images: DeckImages): Modifier {
-    val brush = remember(images.metal) { ShaderBrush(ImageShader(images.metal, TileMode.Mirror, TileMode.Mirror)) }
-    return this.background(Color(0xFF151619)).background(brush)
-}
+/** 사진과 같은 브러시드 메탈로 빈 곳을 채운다 — 사진 맨 위 결을 화면 폭에 맞춰 늘이고, 위아래로 뒤집어 가며 잇는다 */
+private fun Modifier.photoMetal(images: DeckImages): Modifier = this
+    .background(Color(0xFF151619))
+    .drawBehind {
+        val img = images.metal
+        val w = size.width
+        val h = img.height * w / img.width
+        var y = 0f
+        var flip = false
+        while (y < size.height) {
+            withTransform({ if (flip) scale(1f, -1f, pivot = Offset(w / 2, y + h / 2)) }) {
+                drawImage(
+                    img,
+                    dstOffset = IntOffset(0, y.roundToInt()),
+                    dstSize = IntSize(w.roundToInt(), h.roundToInt() + 1),
+                    filterQuality = FilterQuality.High,
+                )
+            }
+            y += h
+            flip = !flip
+        }
+    }
 
 // ------------------------------------------------------------------ 화면 배치
 
@@ -311,9 +328,9 @@ private fun PhotoBand(
                 else -> "MY TAPE"
             }
             val size = when {
-                title.length <= 14 -> 44f
-                title.length <= 22 -> 38f
-                else -> 33f
+                title.length <= 14 -> 48f
+                title.length <= 22 -> 42f
+                else -> 36f
             }
             Box(Modifier.at(TITLE), contentAlignment = Alignment.BottomCenter) {
                 Text(
