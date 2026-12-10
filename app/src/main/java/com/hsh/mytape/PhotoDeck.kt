@@ -262,8 +262,8 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
         val plan = remember(maxWidth, maxHeight) { Brain.layout(maxWidth.value, maxHeight.value) }
         val bands = plan.bands.map { Band(it.first, it.second) }
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
-        // 펼친 가로 — 위 시계줄·아래 버튼줄을 숨겨 위아래 빈 곳 없이 (가장자리를 밀면 잠깐 보인다)
-        SystemBars(hidden = plan.side || state.fullScreen, fullScreenKey = state.fullScreen)
+        // 위 시계줄·아래 버튼줄은 FULL SCREEN 건반만 정한다 (가로에서도 억지로 숨기지 않는다)
+        SystemBars(hidden = state.fullScreen, fullScreenKey = state.fullScreen)
         if (plan.side) {
             // 데크(사진)를 화면 높이에 딱 맞추고, 바로 옆에 접은 화면과 같은 랙(금속 판 + 목록)을 붙인다.
             // 바탕은 전부 데크와 같은 금속 결 — 이음매·빈 곳이 보이지 않게
