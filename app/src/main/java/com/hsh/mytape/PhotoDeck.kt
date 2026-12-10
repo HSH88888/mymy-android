@@ -158,8 +158,7 @@ private const val SLOT_R = 705f
 private const val SLOT_B = 737f
 private const val SLOT_CORNER = 76f
 private val GLASS = Spot(392f, 622f, 156f, 76f)
-// B면일 때 덮는 자리 — 라벨의 "A/" 와 왼쪽 네모 배지
-private val SIDE_MARK = Spot(392f, 506f, 34f, 48f)
+// B면일 때 덮는 자리 — 왼쪽 네모 배지
 private val SIDE_BADGE = Spot(146f, 600f, 52f, 54f)
 /** 플립 숫자판 가운데 이음매 (칸 높이 비율) */
 private const val FLIP_SEAM = 0.47f
@@ -193,7 +192,6 @@ private class DeckImages(
     val hubs: List<ImageBitmap>,
     val pack: ImageBitmap,
     val glass: ImageBitmap,
-    val sideMark: ImageBitmap,
     val sideBadge: ImageBitmap,
     val lit: Map<KeyId, ImageBitmap>,
 )
@@ -206,7 +204,6 @@ private fun rememberDeckImages(): DeckImages {
     val hubR = ImageBitmap.imageResource(R.drawable.hub_r)
     val pack = ImageBitmap.imageResource(R.drawable.pack)
     val glass = ImageBitmap.imageResource(R.drawable.glass)
-    val sideB = ImageBitmap.imageResource(R.drawable.side_b)
     val badgeB = ImageBitmap.imageResource(R.drawable.badge_b)
     val rew = ImageBitmap.imageResource(R.drawable.lit_rew)
     val play = ImageBitmap.imageResource(R.drawable.lit_play)
@@ -215,7 +212,7 @@ private fun rememberDeckImages(): DeckImages {
     val ff = ImageBitmap.imageResource(R.drawable.lit_ff)
     return remember(base) {
         DeckImages(
-            base, metal, listOf(hubL, hubR), pack, glass, sideB, badgeB,
+            base, metal, listOf(hubL, hubR), pack, glass, badgeB,
             mapOf(KeyId.REW to rew, KeyId.PLAY to play, KeyId.PAUSE to pause, KeyId.STOP to stop, KeyId.FF to ff),
         )
     }
@@ -434,9 +431,9 @@ private fun PhotoBand(
                     filterQuality = FilterQuality.High,
                 )
             }
-            // B면 — 라벨의 A/ 와 배지를 B 로
+            // B면 — 왼쪽 배지를 B 로
             if (state.sideB) {
-                for ((spot, img) in listOf(SIDE_MARK to images.sideMark, SIDE_BADGE to images.sideBadge)) {
+                for ((spot, img) in listOf(SIDE_BADGE to images.sideBadge)) {
                     if (spot.y >= band.top && spot.y + spot.h <= band.bottom) {
                         drawImage(
                             img,
