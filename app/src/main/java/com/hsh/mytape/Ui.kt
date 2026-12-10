@@ -1094,8 +1094,9 @@ private fun TapeRow(
                 else Brush.verticalGradient(listOf(Color(0xFF1B1A18), Color(0xFF141312)))
             )
             .border(
-                1.dp,
-                if (selected) Palette.amber.copy(alpha = 0.55f) else Color(0xFF0A0A0A),
+                // 고른(듣는) 곡 — 잘 보이게 굵고 진한 주황 테두리
+                if (selected) 3.dp else 1.dp,
+                if (selected) Palette.amber else Color(0xFF0A0A0A),
                 RoundedCornerShape(4.dp),
             )
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTap() },
