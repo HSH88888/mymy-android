@@ -587,8 +587,6 @@ private fun PhotoBand(
 
         // 카운터 숫자 + RESET
         if (COUNTER_TOP >= band.top && COUNTER_BOTTOM <= band.bottom) {
-            // 숫자판을 누르면 지난 시간 ↔ 남은 시간 (남은 시간일 때는 카운터 불이 꺼진다)
-            Box(Modifier.at(COUNTER_WINDOW).tap { actions.onCounter() })
             val text = Tapes.counter(state.shownMs).replace(":", "")
             COUNTER_CELLS.forEachIndexed { i, (x0, x1) ->
                 val cell = Spot(x0, COUNTER_TOP, x1 - x0, COUNTER_BOTTOM - COUNTER_TOP)
@@ -604,7 +602,12 @@ private fun PhotoBand(
 
         // 카운터 숫자 창을 길게 누르면 카운터 0 (예전 RESET)
         if (inBand(COUNTER_WINDOW)) {
-            Box(Modifier.at(COUNTER_WINDOW).pointerInput(Unit) { detectTapGestures(onLongPress = { actions.onReset() }) })
+            // 숫자판: 한 번 누르면 지난 시간 ↔ 남은 시간 (남은 시간일 때는 카운터 불이 꺼진다), 길게 누르면 0 으로
+            Box(
+                Modifier.at(COUNTER_WINDOW).pointerInput(Unit) {
+                    detectTapGestures(onTap = { actions.onCounter() }, onLongPress = { actions.onReset() })
+                },
+            )
         }
         // MADE IN HSH · COUNTER 글자를 길게 누르면 끊김 기록
         listOf(MADE_IN, COUNTER_LABEL).filter { inBand(it) }.forEach { spot ->
