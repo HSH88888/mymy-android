@@ -945,7 +945,7 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier,
                                         scaleX = s
                                         scaleY = s
                                         shadowElevation = with(density) { 16.dp.toPx() } * lift
-                                        shape = RoundedCornerShape(4.dp)
+                                        this.shape = RoundedCornerShape(4.dp)
                                     }
                                     .drawWithContent {
                                         drawContent()
