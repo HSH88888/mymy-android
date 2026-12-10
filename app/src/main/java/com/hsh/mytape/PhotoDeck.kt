@@ -179,11 +179,11 @@ private enum class KeyId { REW, PLAY, PAUSE, STOP, FF }
 private class KeySpot(val id: KeyId, val key: Spot, val lit: Spot)
 
 private val KEY_SPOTS = listOf(
-    KeySpot(KeyId.REW, Spot(55f, 1232f, 160f, 210f), Spot(75f, 1299f, 104f, 71f)),     // PREV ⏮
+    KeySpot(KeyId.REW, Spot(55f, 1232f, 160f, 210f), Spot(86f, 1299f, 104f, 71f)),     // PREV ⏮
     KeySpot(KeyId.PLAY, Spot(228f, 1232f, 162f, 210f), Spot(278f, 1296f, 73f, 75f)),
     KeySpot(KeyId.PAUSE, Spot(400f, 1232f, 160f, 210f), Spot(448f, 1297f, 70f, 73f)),
     KeySpot(KeyId.STOP, Spot(572f, 1232f, 156f, 210f), Spot(616f, 1299f, 69f, 70f)),
-    KeySpot(KeyId.FF, Spot(740f, 1232f, 148f, 210f), Spot(772f, 1299f, 101f, 71f)),    // NEXT ⏭
+    KeySpot(KeyId.FF, Spot(740f, 1232f, 148f, 210f), Spot(764f, 1299f, 101f, 71f)),    // NEXT ⏭
 )
 
 /** 사진 그림들 — 한 번만 읽는다 */
