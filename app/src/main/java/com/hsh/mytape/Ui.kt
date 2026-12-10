@@ -922,7 +922,7 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier,
                         }
                         val shiftAnim by animateFloatAsState(
                             shift,
-                            if (drag.id == null) androidx.compose.animation.core.snap() else tween(160),
+                            if (drag.id == null) androidx.compose.animation.core.snap<Float>() else tween<Float>(160),
                             label = "shift",
                         )
                         val lift by animateFloatAsState(if (dragging) 1f else 0f, tween(if (dragging) 180 else 140), label = "lift")

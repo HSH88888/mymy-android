@@ -45,7 +45,7 @@ jobs:
           set -o pipefail
           ./gradlew :app:assembleRelease --no-daemon 2>&1 | tee build.log || {
             # 실패하면 오류 줄을 주석(annotation)으로 남겨 로그인 없이도 보이게 한다
-            grep -E "^e: |error:|ERROR|What went wrong|FAILED|Exception|> " build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            { grep -E "^e: " build.log | head -8; grep -E "What went wrong|error:" build.log | head -2; } | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
 
