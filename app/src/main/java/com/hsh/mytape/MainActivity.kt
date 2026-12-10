@@ -60,6 +60,9 @@ class MainActivity : ComponentActivity(), TapeController.Host {
             onText = { text -> tapes.voiceText(text) },
             onState = { listening -> tapes.setListening(listening) },
             onError = { msg -> tapes.showMessage(msg) },
+            onPartial = { text -> tapes.query = text },
+            onStart = { tapes.listenStart() },
+            onNothing = { tapes.listenEnd(found = false) },
         )
 
         setContent {
@@ -93,6 +96,11 @@ class MainActivity : ComponentActivity(), TapeController.Host {
     // ------------------------------------------------------------------ 화면이 해 주는 일
 
     override fun askMic() {
+        // 듣는 중에 다시 누르면 멈추고 그때까지 들은 말로 검색
+        if (voice.running) {
+            voice.finish()
+            return
+        }
         val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)

@@ -279,7 +279,14 @@ class TapeController private constructor(private val app: Context) {
 
     // ------------------------------------------------------------------ 검색
 
+    /** 마이크로 듣기 시작 — 노래가 나오고 있으면 Rust 가 잠깐 멈추라고 한다 */
+    fun listenStart() = run(Brain.send("listen"))
+
+    /** 듣기 끝 — 못 알아들었으면 Rust 가 멈췄던 노래를 다시 틀라고 한다 */
+    fun listenEnd(found: Boolean) = run(Brain.send("listen_end", if (found) "1" else "0"))
+
     fun voiceText(text: String) {
+        listenEnd(found = true)
         query = text
         startSearch(text, autoPlayFirst = true)
     }

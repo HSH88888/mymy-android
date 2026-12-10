@@ -54,6 +54,10 @@ pub struct Deck {
     /// 랜덤일 때 들은 곡들 (PREV 로 되돌아가기 + 안 들은 곡 고르기)
     history: Vec<String>,
     rng: u64,
+    /// 마이크로 듣느라 노래를 잠깐 멈췄는지
+    listen_paused: bool,
+    /// 말을 알아들어 검색 중 — 결과가 없으면 멈췄던 노래를 다시
+    resume_if_empty: bool,
     tz_offset_min: i64,
     log: VecDeque<String>,
 }
@@ -255,6 +259,30 @@ impl Deck {
                 }
                 self.note(now, "화면 보임");
             }
+            // listen — 마이크로 듣기 시작: 노래가 나오고 있으면 잠깐 멈춘다 (듣고 싶은 마음은 그대로)
+            "listen" => {
+                if self.loaded && (self.playing || self.want) {
+                    self.listen_paused = true;
+                    out.push("JS", "pause");
+                    self.note(now, "마이크 듣는 동안 노래 잠깐 멈춤");
+                }
+            }
+            // listen_end \t 알아들음(0/1)
+            "listen_end" => {
+                if self.listen_paused {
+                    if flag(parts.get(1)) {
+                        // 검색 결과를 기다린다
+                        self.resume_if_empty = true;
+                    } else {
+                        self.listen_paused = false;
+                        self.resume_if_empty = false;
+                        if self.want {
+                            out.push("JS", "play");
+                            self.note(now, "못 알아들음 — 멈췄던 노래 다시");
+                        }
+                    }
+                }
+            }
             // repeat — REPEAT 버튼: 한 곡 반복 켜고 끄기
             "repeat" => {
                 self.repeat = !self.repeat;
@@ -300,6 +328,14 @@ impl Deck {
                 if count <= 0 {
                     out.push("MSG", "검색 결과가 없어요. 다른 말로 해 보세요");
                     out.push("RACK", "1");
+                    if self.resume_if_empty {
+                        self.resume_if_empty = false;
+                        self.listen_paused = false;
+                        if self.want {
+                            out.push("JS", "play");
+                            self.note(now, "검색 결과 없음 — 멈췄던 노래 다시");
+                        }
+                    }
                 } else if auto {
                     let first = parts.get(3).map(|s| s.trim().to_string()).unwrap_or_default();
                     if !first.is_empty() {
@@ -368,6 +404,8 @@ impl Deck {
     }
 
     fn load(&mut self, id: &str, now: i64, out: &mut Out) {
+        self.listen_paused = false;
+        self.resume_if_empty = false;
         self.current = Some(id.to_string());
         self.loaded = true;
         self.counter_base = 0;
@@ -866,6 +904,41 @@ mod tests {
         d.handle(&format!("poll\t198000\t200000\t1\t1\t0\t{}", T0 + 200_000));
         let out = d.handle(&format!("ended\t{}", T0 + 201_000));
         assert!(!actions(&out).iter().any(|l| l.starts_with("LOAD")));
+    }
+
+    #[test]
+    fn mic_pauses_and_resumes_when_nothing_heard() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tA\tA\t{T0}"));
+        d.handle(&format!("poll\t5000\t200000\t1\t1\t0\t{}", T0 + 6000));
+        let out = d.handle(&format!("listen\t{}", T0 + 7000));
+        assert!(actions(&out).contains(&"JS\tpause".to_string()));
+        assert!(!actions(&out).iter().any(|l| l == "SERVICE\t0"), "듣는 동안 알림·잠금은 그대로");
+        let out = d.handle(&format!("listen_end\t0\t{}", T0 + 9000));
+        assert!(actions(&out).contains(&"JS\tplay".to_string()));
+    }
+
+    #[test]
+    fn mic_found_but_no_results_resumes() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tA\tA\t{T0}"));
+        d.handle(&format!("poll\t5000\t200000\t1\t1\t0\t{}", T0 + 6000));
+        d.handle(&format!("listen\t{}", T0 + 7000));
+        let out = d.handle(&format!("listen_end\t1\t{}", T0 + 9000));
+        assert!(!actions(&out).contains(&"JS\tplay".to_string()));
+        let out = d.handle(&format!("results\t1\t0\t\t\t{}", T0 + 10_000));
+        assert!(actions(&out).contains(&"JS\tplay".to_string()));
+    }
+
+    #[test]
+    fn mic_found_and_results_load_new_song() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tA\tA\t{T0}"));
+        d.handle(&format!("poll\t5000\t200000\t1\t1\t0\t{}", T0 + 6000));
+        d.handle(&format!("listen\t{}", T0 + 7000));
+        d.handle(&format!("listen_end\t1\t{}", T0 + 9000));
+        let out = d.handle(&format!("results\t1\t2\tB\tB,C\t{}", T0 + 10_000));
+        assert!(actions(&out).contains(&"LOAD\tB".to_string()));
     }
 
     #[test]
