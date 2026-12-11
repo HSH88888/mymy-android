@@ -131,6 +131,8 @@ data class UiState(
     val shuffle: Boolean = false,
     /** 재생 방식 — S 셔플, A 전체 반복, O 한 번만(ONE WAY) */
     val mode: String = "A",
+    /** 누르고 있는 감기 — 1 앞으로(3배속), -1 뒤로(3배속), 0 없음 — 릴이 그만큼 빨리 돈다 */
+    val cue: Int = 0,
     /** 끊김 기록 창이 열렸는지 (MADE IN HSH·카운터를 길게 누르면) */
     val logOpen: Boolean = false,
     /** 내 테이프 탭 — "" 이면 전체, 아니면 A~G */
@@ -167,6 +169,8 @@ data class TapeActions(
     val onCounter: () -> Unit = {},
     /** 스킨 바꾸기 */
     val onSkin: (String) -> Unit = {},
+    /** PREV·NEXT 를 누르고 있다 — -1 뒤로 감기, 1 앞으로 감기, 0 손 뗌 */
+    val onCue: (Int) -> Unit = {},
     /** 스킨 고르는 창 열기·닫기 */
     val onSkinPicker: (Boolean) -> Unit = {},
     /** 내 테이프 순서 바꾸기 — (곡 id, 지금 보이는 목록에서 옮길 자리) */

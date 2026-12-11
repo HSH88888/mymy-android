@@ -16,6 +16,8 @@
 
   var wantPlay = false;
   var userMuted = false;
+  // 누르고 있는 감기 (앱이 시킨 것) — 유튜브가 속도·소리를 되돌려도 다시 맞춘다
+  var cueRate = 1, cueMute = false;
   var adMutedVideo = null;
   var adPrevRate = 1;
   var adSince = 0;
@@ -213,10 +215,15 @@
       forcedAt = now;
       doPlay(v);
     }
+    // 감기 중 — 3배속·소리 끔을 유지 (광고 중에는 광고 처리가 먼저)
+    if (!adShowing()) {
+      try { if (cueRate !== 1 && v.playbackRate !== cueRate) v.playbackRate = cueRate; } catch (e) {}
+      try { if (cueMute && !v.muted) v.muted = true; } catch (e) {}
+    }
     // 유튜브가 음소거로 틀었으면 소리를 켠다 — 버튼은 누르지 않고 재생기 명령으로, 곡마다 3번까지 2초 간격
     var id = videoId();
     if (id !== unmuteFor) { unmuteFor = id; unmuteTries = 0; }
-    if (!userMuted && !v.paused && (v.muted || v.volume === 0) && unmuteTries < 3 && now - unmuteAt > 2000) {
+    if (!userMuted && !cueMute && !v.paused && (v.muted || v.volume === 0) && unmuteTries < 3 && now - unmuteAt > 2000) {
       unmuteTries++;
       unmuteAt = now;
       log('소리 켜기 ' + unmuteTries + '번째');
@@ -321,7 +328,14 @@
       return 'ok';
     }
     if (cmd === 'rate') {
-      try { v.playbackRate = Number(arg) || 1; } catch (e) {}
+      cueRate = Number(arg) || 1;
+      try { v.playbackRate = cueRate; } catch (e) {}
+      log('감기 속도 ' + cueRate + '배');
+      return 'ok';
+    }
+    if (cmd === 'mute') {
+      cueMute = Number(arg) === 1;
+      try { v.muted = cueMute; } catch (e) {}
       return 'ok';
     }
     return 'unknown';

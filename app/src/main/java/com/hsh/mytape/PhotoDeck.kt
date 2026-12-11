@@ -441,7 +441,9 @@ private fun rememberSpin(running: Boolean, state: UiState): Spin {
                 if (last != 0L) {
                     val dt = ((t - last) / 1_000_000_000.0).toFloat().coerceAtMost(0.1f)
                     val (rl, rr) = packRadii(now.tapeMs, now.sideB)
-                    val dir = if (now.sideB) 1f else -1f
+                    // 누르고 있는 감기 — 앞으로 3배, 뒤로는 거꾸로 3배
+                    val speed = when (now.cue) { 1 -> 3f; -1 -> -3f; else -> 1f }
+                    val dir = (if (now.sideB) 1f else -1f) * speed
                     val deg = (180f / Math.PI.toFloat()) * TAPE_SPEED * dt
                     spin.left = (spin.left + dir * deg / rl) % 360f
                     spin.right = (spin.right + dir * deg / rr) % 360f
@@ -708,6 +710,7 @@ private fun PhotoBand(
         }
 
         // 버튼 5개
+        val act by androidx.compose.runtime.rememberUpdatedState(actions)
         KEY_SPOTS.filter { inBand(it.key) }.forEach { k ->
             val source = remember { MutableInteractionSource() }
             val pressed by source.collectIsPressedAsState()
@@ -758,24 +761,43 @@ private fun PhotoBand(
                             )
                         }
                     }
-                    .combinedClickable(
-                        interactionSource = source,
-                        indication = null,
-                        // 길게 누르면 10초 되감기·빨리감기
-                        onLongClick = when (k.id) {
-                            KeyId.REW -> actions.onRew
-                            KeyId.FF -> actions.onFf
-                            else -> null
+                    .then(
+                        if (k.id == KeyId.REW || k.id == KeyId.FF) {
+                            // PREV·NEXT — 짧게 누르면 이전·다음 곡, 0.5초 넘게 누르고 있으면 손 뗄 때까지 3배속 감기
+                            val dir = if (k.id == KeyId.FF) 1 else -1
+                            Modifier.pointerInput(k.id) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val press = androidx.compose.foundation.interaction.PressInteraction.Press(down.position)
+                                    source.tryEmit(press)
+                                    var held = true
+                                    val up = withTimeoutOrNull(CUE_HOLD_MS) {
+                                        val r = waitForUpOrCancellation()
+                                        held = false
+                                        r
+                                    }
+                                    if (held) {
+                                        act.onCue(dir)
+                                        waitForUpOrCancellation()?.consume()
+                                        act.onCue(0)
+                                    } else if (up != null) {
+                                        up.consume()
+                                        if (dir > 0) act.onNext() else act.onPrev()
+                                    }
+                                    source.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(press))
+                                }
+                            }
+                        } else {
+                            Modifier.combinedClickable(interactionSource = source, indication = null) {
+                                when (k.id) {
+                                    KeyId.PLAY -> if (!state.playing) actions.onToggle()
+                                    KeyId.PAUSE -> if (state.playing) actions.onToggle()
+                                    KeyId.STOP -> actions.onStop()
+                                    else -> {}
+                                }
+                            }
                         },
-                    ) {
-                        when (k.id) {
-                            KeyId.REW -> actions.onPrev()
-                            KeyId.PLAY -> if (!state.playing) actions.onToggle()
-                            KeyId.PAUSE -> if (state.playing) actions.onToggle()
-                            KeyId.STOP -> actions.onStop()
-                            KeyId.FF -> actions.onNext()
-                        }
-                    },
+                    ),
             )
         }
     }
@@ -1457,6 +1479,9 @@ private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
 
 /** BACKGROUND 건반을 이만큼 누르고 있으면 스킨 고르는 창 */
 private const val SKIN_HOLD_MS = 2000L
+
+/** PREV·NEXT 를 이만큼 누르고 있으면 3배속 감기 */
+private const val CUE_HOLD_MS = 500L
 
 /**
  * 스킨 고르는 창 — 위 3개, 아래 2개 카드. 누르면 바로 바뀌고(창은 그대로), ✕·바깥·뒤로 가기로 닫는다.

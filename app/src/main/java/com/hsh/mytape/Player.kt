@@ -232,6 +232,15 @@ class PlayerEngine(private val context: Context) {
 
     fun seekTo(seconds: Int) = cmd("seekTo", seconds.toString())
 
+    /** 정확한 자리로 (밀리초) — 뒤로 감기용 */
+    fun seekToMs(ms: Long) = cmd("seekTo", String.format(java.util.Locale.US, "%.2f", ms / 1000.0))
+
+    /** 재생 속도 (누르고 있는 앞으로 감기 3배) */
+    fun rate(r: String) = cmd("rate", r.toDoubleOrNull()?.toString() ?: "1")
+
+    /** 소리 끄기·켜기 (뒤로 감는 동안) */
+    fun mute(on: Boolean) = cmd("mute", if (on) "1" else "0")
+
     private fun cmd(name: String, arg: String? = null) {
         val js = if (arg == null) "window.__mt&&__mt('$name');" else "window.__mt&&__mt('$name',$arg);"
         playerWeb?.evaluateJavascript(js, null)

@@ -34,6 +34,8 @@ object Brain {
         val shownMs: Long = 0,
         /** 재생 방식 — S 셔플, A 전체 반복, O 한 번만(ONE WAY) */
         val mode: String = "A",
+        /** 누르고 있는 감기 — 1 앞으로, -1 뒤로, 0 없음 */
+        val cue: Int = 0,
     )
 
     @Volatile
@@ -126,6 +128,7 @@ object Brain {
             remain = b(13),
             shownMs = p.getOrNull(14)?.toLongOrNull() ?: l(0),
             mode = p.getOrNull(15)?.takeIf { it == "S" || it == "A" || it == "O" } ?: "A",
+            cue = p.getOrNull(16)?.toIntOrNull() ?: 0,
         )
     }
 }

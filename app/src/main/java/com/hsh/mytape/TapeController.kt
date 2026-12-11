@@ -47,6 +47,19 @@ class TapeController private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
+    /** 뒤로 감기 소리 (앱이 만든 "위이잉") */
+    private val whir = Whir()
+
+    /** 누르고 있는 감기 방향 — 뒤로 감는 동안 0.15초마다 Rust 에 "지금 자리로" 를 묻는다 */
+    private var cueDir = 0
+    private val cueTick = object : Runnable {
+        override fun run() {
+            if (cueDir >= 0) return
+            run(Brain.send("cuetick"))
+            main.postDelayed(this, 150)
+        }
+    }
+
     /** 회전하지 않는 고정 무대 — 재생기 웹뷰는 여기 올라간다 */
     private val stage = FixedStage(app)
     var stageOk = false
@@ -317,6 +330,12 @@ class TapeController private constructor(private val app: Context) {
             DebugLog.add("스킨 → $skin")
         },
         onSkinPicker = { open -> state = state.copy(skinPicker = open) },
+        onCue = { dir ->
+            cueDir = dir
+            main.removeCallbacks(cueTick)
+            run(Brain.send("cue", dir.toString()))
+            if (dir < 0) main.postDelayed(cueTick, 150)
+        },
         onRefresh = { run(emptyList()) },
         onShuffle = { run(Brain.send("mode")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },
@@ -337,6 +356,11 @@ class TapeController private constructor(private val app: Context) {
                 "JS" -> if (value == "play") engine.resume() else engine.pause()
                 "SEEK" -> engine.seekBy(value.toIntOrNull() ?: 0)
                 "SEEKTO" -> engine.seekTo(value.toIntOrNull() ?: 0)
+                // 누르고 있는 감기 — 속도, 소리 끄기, 정확한 자리(밀리초), 뒤로 감기 소리
+                "SEEKMS" -> engine.seekToMs(value.toLongOrNull() ?: 0L)
+                "RATE" -> engine.rate(value)
+                "MUTE" -> engine.mute(value == "1")
+                "WHIR" -> if (value == "1") whir.start() else whir.stop()
                 "SERVICE" -> state.tape?.let { PlaybackService.send(app, it.title, it.channel, value == "1") }
                 "POLL" -> if (value == "1") engine.startPolling() else engine.stopPolling()
                 "MIC" -> host?.askMic()
@@ -391,6 +415,7 @@ class TapeController private constructor(private val app: Context) {
             remain = s.remain,
             shownMs = s.shownMs,
             mode = s.mode,
+            cue = s.cue,
         )
         val side = if (s.sideB) "B" else "A"
         if (side != savedSide || kotlin.math.abs(s.tapeMs - savedTape) >= 10_000) {

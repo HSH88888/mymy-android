@@ -30,6 +30,8 @@ const PREV_RESTART_MS: i64 = 3_000;
 pub const SIDE_MS: i64 = 60 * 60 * 1000;
 /// 한 번에 이보다 크게 뛴 위치는 테이프 감김으로 치지 않는다 (곡 바뀜·처음으로)
 const JUMP_MS: i64 = 15_000;
+/// 누르고 있는 감기 빠르기 (앞·뒤 모두 3배)
+const CUE_SPEED: i64 = 3;
 /// 막 장착한 곡이 이보다 뒤에서 시작하면 유튜브의 '이어 보기' 자리로 보고 처음으로 돌린다
 const START_SLACK_MS: i64 = 5_000;
 /// 그 확인은 장착하고 이 시간 안의 첫 재생 신호에서만
@@ -69,6 +71,11 @@ pub struct Deck {
     dur_told: bool,
     /// 이번 곡 시작 자리를 확인했는지 — 유튜브가 시청 기록 자리(예: 3:00)부터 틀면 처음으로 (곡마다 한 번)
     start_checked: bool,
+    /// 누르고 있는 감기 — 1 앞으로(3배속 소리 재생), -1 뒤로(소리 끄고 1초에 3초씩), 0 없음
+    cue: i8,
+    /// 뒤로 감기를 시작한 곡 위치·시각
+    cue_from: i64,
+    cue_at: i64,
     /// 랜덤 (SHUFFLE 버튼) — 다음 곡을 아직 안 들은 곡 중에서 무작위로
     shuffle: bool,
     /// 랜덤일 때 들은 곡들 (PREV 로 되돌아가기 + 안 들은 곡 고르기)
@@ -243,6 +250,39 @@ impl Deck {
                 }
             }
             "reset" => self.counter_base = self.pos,
+            // cue \t 1|-1|0 — PREV·NEXT 를 누르고 있는 동안 3배속 감기, 떼면 0
+            "cue" => {
+                let dir = num(parts.get(1)).clamp(-1, 1) as i8;
+                if dir == 0 {
+                    self.cue_stop(now, &mut out);
+                } else if self.loaded && self.has_video && !self.ad {
+                    self.cue_stop(now, &mut out);
+                    self.cue = dir;
+                    if dir > 0 {
+                        // 앞으로 — 진짜 노래를 3배 빠르게 (아날로그 데크의 CUE 처럼 소리가 난다)
+                        self.note(now, "NEXT 누르고 있음 — 3배속 앞으로 감기");
+                        out.push("RATE", &CUE_SPEED.to_string());
+                    } else {
+                        // 뒤로 — 영상은 거꾸로 못 트니 소리를 끄고 1초에 3초씩 뒤로, 대신 테이프 감기는 소리
+                        self.note(now, "PREV 누르고 있음 — 3배속 뒤로 감기");
+                        self.cue_from = self.pos;
+                        self.cue_at = now;
+                        out.push("MUTE", "1");
+                        out.push("WHIR", "1");
+                    }
+                }
+            }
+            // cuetick — 뒤로 감는 동안 앱이 자주 부른다: 지금 있어야 할 자리로 옮긴다
+            "cuetick" => {
+                if self.cue < 0 {
+                    let target = (self.cue_from - (now - self.cue_at) * CUE_SPEED).max(0);
+                    let d = target - self.pos;
+                    self.wind(d, now);
+                    self.pos = target;
+                    self.last_pos = target;
+                    out.push("SEEKMS", &target.to_string());
+                }
+            }
             // prev — 3초 넘게 들었으면 지금 곡 처음으로, 아니면 이전 곡
             "prev" => {
                 if self.loaded {
@@ -468,7 +508,7 @@ impl Deck {
         out.push(
             "STATE",
             &format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 counter,
                 self.dur,
                 self.playing as u8,
@@ -486,6 +526,7 @@ impl Deck {
                 // 숫자판에 보일 시간 — 남은 시간이면 곡 길이에서 뺀다 (길이를 모르면 지난 시간)
                 if self.remain && self.dur > 0 { (self.dur - counter).max(0) } else { counter },
                 self.mode(),
+                self.cue,
             ),
         );
         out.lines.join("\n")
@@ -558,7 +599,26 @@ impl Deck {
         }
     }
 
+    /// 누르고 있던 감기를 멈춘다 — 속도·소리를 원래대로
+    fn cue_stop(&mut self, now: i64, out: &mut Out) {
+        match self.cue {
+            1 => {
+                out.push("RATE", "1");
+                self.note(now, "앞으로 감기 끝 — 보통 속도");
+            }
+            -1 => {
+                out.push("MUTE", "0");
+                out.push("WHIR", "0");
+                self.note(now, "뒤로 감기 끝 — 그 자리부터 재생");
+            }
+            _ => {}
+        }
+        self.cue = 0;
+    }
+
     fn load(&mut self, id: &str, now: i64, out: &mut Out) {
+        // 감던 중에 곡이 바뀌면 속도·소리부터 원래대로
+        self.cue_stop(now, out);
         self.last_pos = 0;
         self.dur_told = false;
         self.start_checked = false;
@@ -741,6 +801,10 @@ impl Deck {
                 out.push("DUR", &format!("{}\t{}", id, (dur + 500) / 1000));
                 self.dur_told = true;
             }
+        }
+        // 뒤로 감는 중에는 재생기 위치 대신 감기 자리(cuetick)를 믿는다 — 숫자판이 흔들리지 않게
+        if self.cue < 0 {
+            pos = self.pos;
         }
         // 테이프 감기 — 실제로 흐른 만큼 (되감기·빨리감기도 그만큼), 광고는 빼고
         if self.loaded && has_video && !ad {
@@ -1231,6 +1295,51 @@ mod tests {
         d.handle(&format!("remain\t{}", T0 + 600));
         let out = d.handle(&format!("poll\t2000\t360000000\t1\t1\t0\t{}", T0 + 1500));
         assert_eq!(state(&out)[15], "2000");
+    }
+
+    #[test]
+    fn holding_next_plays_three_times_faster() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        d.handle(&format!("poll\t1000\t240000\t1\t1\t0\t{}", T0 + 500));
+        let out = d.handle(&format!("cue\t1\t{}", T0 + 1000));
+        assert!(out.lines().any(|l| l == "RATE\t3"), "{out}");
+        assert_eq!(state(&out)[17], "1");
+        let out = d.handle(&format!("cue\t0\t{}", T0 + 4000));
+        assert!(out.lines().any(|l| l == "RATE\t1"), "{out}");
+        assert_eq!(state(&out)[17], "0");
+    }
+
+    #[test]
+    fn holding_prev_rewinds_three_seconds_each_second() {
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        d.handle(&format!("poll\t1000\t240000\t1\t1\t0\t{}", T0 + 500));
+        d.handle(&format!("poll\t60000\t240000\t1\t1\t0\t{}", T0 + 1000));
+        let out = d.handle(&format!("cue\t-1\t{}", T0 + 2000));
+        assert!(out.lines().any(|l| l == "MUTE\t1") && out.lines().any(|l| l == "WHIR\t1"), "{out}");
+        // 2초 누르고 있으면 6초 뒤로 → 54초
+        let out = d.handle(&format!("cuetick\t{}", T0 + 4000));
+        assert!(out.lines().any(|l| l == "SEEKMS\t54000"), "{out}");
+        // 재생기가 앞서 알려 와도 숫자판은 감기 자리 그대로
+        let out = d.handle(&format!("poll\t54400\t240000\t1\t1\t0\t{}", T0 + 4100));
+        assert_eq!(state(&out)[1], "54000");
+        // 0 아래로는 안 간다
+        let out = d.handle(&format!("cuetick\t{}", T0 + 60000));
+        assert!(out.lines().any(|l| l == "SEEKMS\t0"), "{out}");
+        let out = d.handle(&format!("cue\t0\t{}", T0 + 61000));
+        assert!(out.lines().any(|l| l == "MUTE\t0") && out.lines().any(|l| l == "WHIR\t0"), "{out}");
+    }
+
+    #[test]
+    fn cue_resets_when_song_changes() {
+        let mut d = Deck::new();
+        d.handle(&format!("queue\tX,Y\t{T0}"));
+        d.handle(&format!("play\tX\tX,Y\t{T0}"));
+        d.handle(&format!("poll\t1000\t240000\t1\t1\t0\t{}", T0 + 500));
+        d.handle(&format!("cue\t1\t{}", T0 + 1000));
+        let out = d.handle(&format!("next\t{}", T0 + 2000));
+        assert!(out.lines().any(|l| l == "RATE\t1"), "{out}");
     }
 
     #[test]
