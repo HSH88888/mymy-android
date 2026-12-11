@@ -70,17 +70,6 @@ fn fit(mode: &'static str, side: bool, bands: Vec<(f32, f32)>, box_w: f32, box_h
     Some(Layout { mode, side, photo_w, bands, score })
 }
 
-/// 위 건반 글자 크기 (사진 단위) — 앱의 TOP_KEY_TEXT 와 같다
-pub const TOP_KEY_TEXT: f32 = 13.75;
-/// 위 건반 글자가 이보다 작게(dp) 그려지면 글자 대신 큰 아이콘 건반으로
-/// (S26+·폴드 앞면 약 5.7dp → 아이콘 / 폴드 안쪽 약 7.1~7.6dp → 글자 그대로)
-pub const KEY_TEXT_MIN_DP: f32 = 6.5;
-
-/// 위 건반을 아이콘으로 할지 — 데크 사진 폭(dp)에서 글자가 몇 dp 로 보일지 계산해 판단
-pub fn icon_keys(photo_w: f32) -> bool {
-    photo_w * TOP_KEY_TEXT / PHOTO_W < KEY_TEXT_MIN_DP
-}
-
 /// 화면이 이보다 길쭉하면(긴 쪽 ÷ 짧은 쪽) 돌려도 카세트가 너무 작아진다 — 세로로 고정
 pub const ROTATE_MAX_RATIO: f32 = 1.6;
 
@@ -173,13 +162,6 @@ mod tests {
         let l = choose(743.0, 352.0);
         assert!(l.side, "{l:?}");
         assert!(l.photo_w > 210.0, "{l:?}");
-    }
-
-    #[test]
-    fn icon_keys_on_narrow_phones() {
-        assert!(icon_keys(choose(412.0, 840.0).photo_w), "S26+ 는 아이콘 건반");
-        assert!(!icon_keys(choose(750.0, 832.0).photo_w), "폴드 안쪽(세로)은 글자 건반");
-        assert!(!icon_keys(choose(832.0, 750.0).photo_w), "폴드 안쪽(가로)은 글자 건반");
     }
 
     #[test]

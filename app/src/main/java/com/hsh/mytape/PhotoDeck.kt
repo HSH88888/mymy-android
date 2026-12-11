@@ -126,6 +126,16 @@ private const val BOTTOM_CUT = 20f
 private const val TALL_KEY_TOP = 38f
 private const val TALL_KEY_H = 91f
 
+/**
+ * 건반 윗면 — 올라와 있는 면만 (아래 앞면·그림자 제외). 높인 건반 그림을 재서 얻은 값:
+ * 윗면 43 ~ 109.5, 건반 왼쪽 끝 ~ 오른쪽 끝 190. LED 와 아이콘은 이 윗면의 세로 가운데에 놓고,
+ * 아이콘은 LED 가운데 ~ 윗면 오른쪽 끝의 정가운데에 놓는다.
+ */
+private const val FACE_TOP = 43f
+private const val FACE_BOTTOM = 109.5f
+private const val FACE_RIGHT = 190f
+private const val LED_X = 26f
+
 /** 아이콘 건반 화면: 위 건반이 든 띠는 높인 그림으로, 맨 아래는 PHONES 밑 빈 띠를 조금 자른다 */
 private fun iconBands(bands: List<Band>): List<Band> = bands.flatMap { b ->
     val bottom = if (b.bottom >= PHOTO_H) PHOTO_H - BOTTOM_CUT else b.bottom
@@ -285,7 +295,8 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
     BoxWithConstraints(Modifier.fillMaxSize().photoMetal(images)) {
         // 화면 비율에 맞는 배치는 Rust 판단 엔진이 고른다 (사진 한 장 / 띠 쌓기 / 오른쪽 랙 …)
         val plan = remember(maxWidth, maxHeight) { Brain.layout(maxWidth.value, maxHeight.value) }
-        val bands = plan.bands.map { Band(it.first, it.second) }.let { if (plan.iconKeys) iconBands(it) else it }
+        // 위 건반은 모든 화면에서 큰 아이콘 건반 (높인 건반 줄 + 아래 빈 띠 줄임)
+        val bands = iconBands(plan.bands.map { Band(it.first, it.second) })
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
         // 위 시계줄·아래 버튼줄은 FULL SCREEN 건반만 정한다 (가로에서도 억지로 숨기지 않는다)
         SystemBars(hidden = state.fullScreen, fullScreenKey = state.fullScreen)
@@ -1229,7 +1240,7 @@ private fun IconKeysBand(
                 dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 filterQuality = FilterQuality.High,
             )
-            val cy = (TALL_KEY_TOP + TALL_KEY_H / 2f - top) * s
+            val cy = ((FACE_TOP + FACE_BOTTOM) / 2f - top) * s
             keys.forEachIndexed { i, spot ->
                 val lit = when (i) {
                     0 -> state.bgPlay
@@ -1238,7 +1249,7 @@ private fun IconKeysBand(
                     else -> state.portraitLock
                 }
                 // LED — 건반 왼쪽
-                val led = Offset((spot.x + 26f) * s, cy)
+                val led = Offset((spot.x + LED_X) * s, cy)
                 val kLed = 1.25f
                 if (lit) {
                     drawCircle(
@@ -1252,8 +1263,8 @@ private fun IconKeysBand(
                     topLeft = Offset(led.x - 6f * kLed * s, led.y - 6f * kLed * s), size = Size(12f * kLed * s, 12f * kLed * s), cornerRadius = CornerRadius(2f * kLed * s),
                 )
                 if (lit) drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3.5f * s, led.y - 5f * s), size = Size(6f * s, 3.5f * s), cornerRadius = CornerRadius(1f * s))
-                // 아이콘 — LED 오른쪽 끝 ~ 건반 오른쪽 끝의 정가운데 (모든 아이콘이 같은 자리)
-                val cx = ((spot.x + 36f) + (spot.x + spot.w - 6f)) / 2f * s
+                // 아이콘 — LED 가운데 ~ 건반 윗면 오른쪽 끝의 정가운데 (모든 아이콘이 같은 자리)
+                val cx = ((spot.x + LED_X) + (spot.x + FACE_RIGHT)) / 2f * s
                 val kind = when (i) {
                     0 -> "bg"
                     1 -> "fs"
@@ -1322,9 +1333,22 @@ private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
         "fs" -> { // 네 모서리
             for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) poly(listOf(pt(sx * 13f, sy * 4f), pt(sx * 13f, sy * 10f), pt(sx * 6f, sy * 10f)))
         }
-        "loop" -> { // 전체 반복 — 네모 고리
-            poly(listOf(pt(-12f, 3f), pt(-12f, -6f), pt(8f, -6f))); head(pt(13f, -6f), 1f, 0f, 6.5f)
-            poly(listOf(pt(12f, -3f), pt(12f, 6f), pt(-8f, 6f))); head(pt(-13f, 6f), -1f, 0f, 6.5f)
+        "loop" -> { // 전체 반복 — 둥근 네모 고리 + 큰 화살촉 (위 오른쪽 →, 아래 왼쪽 ←)
+            val r = 4.5f
+            fun corner(path: Path, x0: Float, y0: Float, x1: Float, y1: Float, cx: Float, cy: Float) {
+                path.lineTo(pt(x0, y0).x, pt(x0, y0).y)
+                path.quadraticTo(pt(cx, cy).x, pt(cx, cy).y, pt(x1, y1).x, pt(x1, y1).y)
+            }
+            val top = Path().apply { moveTo(pt(-12f, 4f).x, pt(-12f, 4f).y) }
+            corner(top, -12f, -7f + r, -12f + r, -7f, -12f, -7f)
+            top.lineTo(pt(6f, -7f).x, pt(6f, -7f).y)
+            drawPath(top, col, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            head(pt(14f, -7f), 1f, 0f, 9f)
+            val bottom = Path().apply { moveTo(pt(12f, -4f).x, pt(12f, -4f).y) }
+            corner(bottom, 12f, 7f - r, 12f - r, 7f, 12f, 7f)
+            bottom.lineTo(pt(-6f, 7f).x, pt(-6f, 7f).y)
+            drawPath(bottom, col, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            head(pt(-14f, 7f), -1f, 0f, 9f)
         }
         "shuffle" -> { // 셔플 — 엇갈린 화살표
             poly(listOf(pt(-13f, -7f), pt(-6f, -7f), pt(4f, 7f), pt(9f, 7f))); head(pt(14f, 7f), 1f, 0f, 6.5f)

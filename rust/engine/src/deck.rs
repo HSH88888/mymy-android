@@ -30,6 +30,12 @@ const PREV_RESTART_MS: i64 = 3_000;
 pub const SIDE_MS: i64 = 60 * 60 * 1000;
 /// 한 번에 이보다 크게 뛴 위치는 테이프 감김으로 치지 않는다 (곡 바뀜·처음으로)
 const JUMP_MS: i64 = 15_000;
+/// 막 장착한 곡이 이보다 뒤에서 시작하면 유튜브의 '이어 보기' 자리로 보고 처음으로 돌린다
+const START_SLACK_MS: i64 = 5_000;
+/// 그 확인은 장착하고 이 시간 안의 첫 재생 신호에서만
+const START_WINDOW_MS: i64 = 30_000;
+/// 이보다 긴 곡 길이는 재생기가 잘못 알려 준 값으로 본다 (모르는 길이 취급)
+const DUR_MAX_MS: i64 = 12 * 60 * 60 * 1000;
 
 #[derive(Debug, Default)]
 pub struct Deck {
@@ -61,6 +67,8 @@ pub struct Deck {
     foreign_at: i64,
     /// 이번 곡 길이를 앱에 알렸는지 (곡마다 한 번)
     dur_told: bool,
+    /// 이번 곡 시작 자리를 확인했는지 — 유튜브가 시청 기록 자리(예: 3:00)부터 틀면 처음으로 (곡마다 한 번)
+    start_checked: bool,
     /// 랜덤 (SHUFFLE 버튼) — 다음 곡을 아직 안 들은 곡 중에서 무작위로
     shuffle: bool,
     /// 랜덤일 때 들은 곡들 (PREV 로 되돌아가기 + 안 들은 곡 고르기)
@@ -277,8 +285,6 @@ impl Deck {
                 // 화면 종류 — 길쭉한 화면(폰·폴드 앞면)인지 넓은 화면(폴드 안쪽·태블릿)인지 비율로 판단.
                 // 세로 고정 여부는 앱이 화면 종류마다 따로 기억해 둔 값을 쓴다
                 out.push("KIND", if crate::layout::allow_rotate(w, h) { "wide" } else { "long" });
-                // 위 건반 — 좁은 화면이면 글자 대신 큰 아이콘 건반
-                out.push("KEYS", if crate::layout::icon_keys(l.photo_w) { "icon" } else { "text" });
             }
             // poll \t 위치ms \t 길이ms \t 재생중 \t 영상있음 \t 광고 \t now
             "poll" => self.poll(&parts, now, &mut out),
@@ -523,6 +529,7 @@ impl Deck {
                     out.push("CUE", current);
                     self.last_pos = 0;
                     self.dur_told = true;
+                    self.start_checked = false;
                 }
                 self.set_want(false, now, out);
                 return;
@@ -554,6 +561,7 @@ impl Deck {
     fn load(&mut self, id: &str, now: i64, out: &mut Out) {
         self.last_pos = 0;
         self.dur_told = false;
+        self.start_checked = false;
         self.listen_paused = false;
         self.resume_if_empty = false;
         self.current = Some(id.to_string());
@@ -698,8 +706,11 @@ impl Deck {
     }
 
     fn poll(&mut self, p: &[&str], now: i64, out: &mut Out) {
-        let pos = num(p.get(1));
-        let dur = num(p.get(2));
+        let mut pos = num(p.get(1));
+        let mut dur = num(p.get(2));
+        if dur > DUR_MAX_MS || dur < 0 {
+            dur = 0;
+        }
         let playing = flag(p.get(3));
         let has_video = flag(p.get(4));
         let ad = flag(p.get(5));
@@ -713,6 +724,16 @@ impl Deck {
         }
         if ad != self.ad && has_video {
             self.note(now, if ad { "광고 시작" } else { "광고 끝" });
+        }
+        // 곡 시작 자리 — 유튜브가 예전에 보던 자리(예: 3:00)부터 틀면 처음으로 돌린다 (곡마다 한 번, 광고 뒤 첫 신호)
+        if self.loaded && has_video && !ad && !self.start_checked {
+            self.start_checked = true;
+            if pos > START_SLACK_MS && now - self.loaded_at < START_WINDOW_MS {
+                self.note(now, &format!("유튜브가 {}초부터 틀어서 처음으로 돌림", pos / 1000));
+                out.push("SEEKTO", "0");
+                pos = 0;
+                self.last_pos = 0;
+            }
         }
         // 곡 길이 — 광고가 아닐 때 처음 안 길이를 한 번 알린다 (목록에 3:05 처럼 적는다)
         if self.loaded && has_video && !ad && dur > 0 && !self.dur_told {
@@ -729,8 +750,11 @@ impl Deck {
             }
             self.last_pos = pos;
         }
-        self.pos = pos;
-        self.dur = dur;
+        // 광고 중에는 곡 위치·길이를 그대로 둔다 (숫자판이 광고 시간으로 바뀌지 않게)
+        if !(ad && has_video) {
+            self.pos = pos;
+            self.dur = dur;
+        }
         self.playing = playing;
         self.has_video = has_video;
         self.ad = ad;
@@ -1161,6 +1185,7 @@ mod tests {
     fn counter_tap_shows_remaining_time() {
         let mut d = Deck::new();
         d.handle(&format!("play\tX\tX\t{T0}"));
+        d.handle(&format!("poll\t500\t200000\t1\t1\t0\t{}", T0 + 500));
         d.handle(&format!("poll\t60000\t200000\t1\t1\t0\t{}", T0 + 1000));
         let out = d.handle(&format!("remain\t{}", T0 + 1100));
         assert!(out.lines().any(|l| l == "REMAIN\t1"));
@@ -1169,6 +1194,43 @@ mod tests {
         assert_eq!(st[15], "140000");
         let out = d.handle(&format!("remain\t{}", T0 + 1200));
         assert_eq!(state(&out)[15], "60000");
+    }
+
+    #[test]
+    fn youtube_resume_point_goes_back_to_start() {
+        // 유튜브가 예전에 보던 3:00 부터 틀면 → 처음으로, 숫자판도 00:00
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        let out = d.handle(&format!("poll\t180000\t240000\t1\t1\t0\t{}", T0 + 2000));
+        assert!(out.lines().any(|l| l == "SEEKTO\t0"), "{out}");
+        assert_eq!(state(&out)[1], "0");
+        // 그 뒤 곡 중간에서 옮겨 다니는 건 건드리지 않는다
+        d.handle(&format!("poll\t1000\t240000\t1\t1\t0\t{}", T0 + 3000));
+        let out = d.handle(&format!("poll\t90000\t240000\t1\t1\t0\t{}", T0 + 4000));
+        assert!(!out.lines().any(|l| l.starts_with("SEEKTO")), "{out}");
+    }
+
+    #[test]
+    fn resume_check_waits_for_ads_to_finish() {
+        // 광고(20초짜리) 동안에는 확인하지 않고, 광고 뒤 곡이 0초에서 시작하면 그대로
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        let out = d.handle(&format!("poll\t12000\t20000\t1\t1\t1\t{}", T0 + 2000));
+        assert!(!out.lines().any(|l| l.starts_with("SEEKTO")), "{out}");
+        assert_eq!(state(&out)[1], "0", "광고 시간이 숫자판에 나오면 안 됨");
+        let out = d.handle(&format!("poll\t800\t240000\t1\t1\t0\t{}", T0 + 9000));
+        assert!(!out.lines().any(|l| l.starts_with("SEEKTO")), "{out}");
+    }
+
+    #[test]
+    fn crazy_duration_is_ignored_for_remaining_time() {
+        // 재생기가 엉터리 길이(수십 시간)를 알려 주면 남은 시간 대신 지난 시간을 보여 준다
+        let mut d = Deck::new();
+        d.handle(&format!("play\tX\tX\t{T0}"));
+        d.handle(&format!("poll\t1000\t360000000\t1\t1\t0\t{}", T0 + 500));
+        d.handle(&format!("remain\t{}", T0 + 600));
+        let out = d.handle(&format!("poll\t2000\t360000000\t1\t1\t0\t{}", T0 + 1500));
+        assert_eq!(state(&out)[15], "2000");
     }
 
     #[test]

@@ -250,6 +250,22 @@
 
   setInterval(tick, 250);
 
+  // 유튜브 재생기(movie_player)가 알려 주는 곡 위치·길이 — 영상 태그 시간은 실제 곡 위치와 어긋날 때가 있다
+  function playerTimes(v) {
+    var t = v ? (v.currentTime || 0) : 0;
+    var d = v && isFinite(v.duration) ? (v.duration || 0) : 0;
+    try {
+      var p = document.getElementById('movie_player');
+      if (p && typeof p.getCurrentTime === 'function' && !adShowing()) {
+        var pt = Number(p.getCurrentTime());
+        var pd = Number(p.getDuration());
+        if (isFinite(pt) && pt >= 0) t = pt;
+        if (isFinite(pd) && pd > 0) d = pd;
+      }
+    } catch (e) {}
+    return { t: t, d: d };
+  }
+
   window.__mtState = function () {
     var v = video();
     var title = (document.title || '').replace(/\s*-\s*YouTube\s*$/, '').trim();
@@ -257,8 +273,8 @@
     return JSON.stringify({
       ok: true,
       title: title,
-      t: v.currentTime || 0,
-      d: isFinite(v.duration) ? (v.duration || 0) : 0,
+      t: playerTimes(v).t,
+      d: playerTimes(v).d,
       paused: !!v.paused,
       ended: !!v.ended,
       ad: adShowing(),
@@ -266,6 +282,15 @@
       id: videoId()
     });
   };
+
+  // 유튜브 재생기로 옮기기 — 안 되면 false (영상 태그로 옮긴다)
+  function seekPlayer(t) {
+    try {
+      var p = document.getElementById('movie_player');
+      if (p && typeof p.seekTo === 'function' && !adShowing()) { p.seekTo(t, true); return true; }
+    } catch (e) {}
+    return false;
+  }
 
   window.__mt = function (cmd, arg) {
     var v = video();
@@ -283,15 +308,16 @@
     }
     if (!v) return 'novideo';
     if (cmd === 'seek') {
-      var d = isFinite(v.duration) ? v.duration : 0;
-      var t = (v.currentTime || 0) + (Number(arg) || 0);
+      var pt = playerTimes(v);
+      var t = pt.t + (Number(arg) || 0);
       if (t < 0) t = 0;
-      if (d > 0 && t > d - 0.3) t = Math.max(0, d - 0.3);
-      try { v.currentTime = t; } catch (e) {}
+      if (pt.d > 0 && t > pt.d - 0.3) t = Math.max(0, pt.d - 0.3);
+      if (!seekPlayer(t)) { try { v.currentTime = t; } catch (e) {} }
       return 'ok';
     }
     if (cmd === 'seekTo') {
-      try { v.currentTime = Math.max(0, Number(arg) || 0); } catch (e) {}
+      var to = Math.max(0, Number(arg) || 0);
+      if (!seekPlayer(to)) { try { v.currentTime = to; } catch (e) {} }
       return 'ok';
     }
     if (cmd === 'rate') {
