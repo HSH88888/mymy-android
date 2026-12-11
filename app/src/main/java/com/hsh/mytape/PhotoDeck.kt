@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -109,8 +111,26 @@ private const val PHOTO_W = 941f
 private const val PHOTO_H = 1672f
 
 /** 사진의 가로 띠 — 펼친 세로 화면에서는 띠별로 나눠 쌓는다 */
-private class Band(val top: Float, val bottom: Float) {
-    val height get() = bottom - top
+/**
+ * 사진의 한 띠. tall = 위 건반 줄을 20% 높인 그림(top_tall)으로 그리는 띠 —
+ * 사진 0..134 자리를 0..149 로 늘린 그림이라, 높이가 15 단위 더 크다
+ */
+private class Band(val top: Float, val bottom: Float, val tall: Boolean = false) {
+    val height get() = bottom - top + if (tall) TALL_EXTRA else 0f
+}
+
+/** 아이콘 건반 — 건반 높이 +20%(76→91) 로 늘어나는 높이, 아래 빈 띠에서 줄이는 높이 */
+private const val TALL_EXTRA = 15f
+private const val TALL_SPLIT = 134f
+private const val BOTTOM_CUT = 20f
+private const val TALL_KEY_TOP = 38f
+private const val TALL_KEY_H = 91f
+
+/** 아이콘 건반 화면: 위 건반이 든 띠는 높인 그림으로, 맨 아래는 PHONES 밑 빈 띠를 조금 자른다 */
+private fun iconBands(bands: List<Band>): List<Band> = bands.flatMap { b ->
+    val bottom = if (b.bottom >= PHOTO_H) PHOTO_H - BOTTOM_CUT else b.bottom
+    if (b.top < TALL_SPLIT && bottom > TALL_SPLIT) listOf(Band(b.top, TALL_SPLIT, tall = true), Band(TALL_SPLIT, bottom))
+    else listOf(Band(b.top, bottom))
 }
 
 private val FULL = Band(0f, PHOTO_H)
@@ -194,6 +214,8 @@ private class DeckImages(
     val metal: ImageBitmap,
     /** 펼친 가로 바탕 — 데크와 같은 밝기의 고른 금속 결 */
     val metalEven: ImageBitmap,
+    /** 아이콘 건반용 — 위 건반 줄을 20% 높인 그림 (2배 해상도) */
+    val topTall: ImageBitmap,
     val hubs: List<ImageBitmap>,
     val pack: ImageBitmap,
     val glass: ImageBitmap,
@@ -206,6 +228,7 @@ private fun rememberDeckImages(): DeckImages {
     val base = ImageBitmap.imageResource(R.drawable.deck_base)
     val metal = ImageBitmap.imageResource(R.drawable.metal_tile)
     val metalEven = ImageBitmap.imageResource(R.drawable.metal_even)
+    val topTall = ImageBitmap.imageResource(R.drawable.top_tall)
     val hubL = ImageBitmap.imageResource(R.drawable.hub_l)
     val hubR = ImageBitmap.imageResource(R.drawable.hub_r)
     val pack = ImageBitmap.imageResource(R.drawable.pack)
@@ -218,7 +241,7 @@ private fun rememberDeckImages(): DeckImages {
     val ff = ImageBitmap.imageResource(R.drawable.lit_ff)
     return remember(base) {
         DeckImages(
-            base, metal, metalEven, listOf(hubL, hubR), pack, glass, badgeB,
+            base, metal, metalEven, topTall, listOf(hubL, hubR), pack, glass, badgeB,
             mapOf(KeyId.REW to rew, KeyId.PLAY to play, KeyId.PAUSE to pause, KeyId.STOP to stop, KeyId.FF to ff),
         )
     }
@@ -262,7 +285,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
     BoxWithConstraints(Modifier.fillMaxSize().photoMetal(images)) {
         // 화면 비율에 맞는 배치는 Rust 판단 엔진이 고른다 (사진 한 장 / 띠 쌓기 / 오른쪽 랙 …)
         val plan = remember(maxWidth, maxHeight) { Brain.layout(maxWidth.value, maxHeight.value) }
-        val bands = plan.bands.map { Band(it.first, it.second) }
+        val bands = plan.bands.map { Band(it.first, it.second) }.let { if (plan.iconKeys) iconBands(it) else it }
         val units = bands.sumOf { it.height.toDouble() }.toFloat()
         // 위 시계줄·아래 버튼줄은 FULL SCREEN 건반만 정한다 (가로에서도 억지로 숨기지 않는다)
         SystemBars(hidden = state.fullScreen, fullScreenKey = state.fullScreen)
@@ -418,6 +441,10 @@ private fun PhotoBand(
         .size(with(density) { (s.w * pxPerUnit).toDp() }, with(density) { (s.h * pxPerUnit).toDp() })
     fun units(u: Float) = with(density) { (u * pxPerUnit).toSp() }
 
+    if (band.tall) {
+        IconKeysBand(band, width, height, pxPerUnit, images, state, actions)
+        return
+    }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -1169,6 +1196,163 @@ private fun FlipHalf(ch: Char, top: Boolean, shade: Float, paint: android.graphi
             val baseline = seam + bounds.height() / 2f
             drawContext.canvas.nativeCanvas.drawText(ch.toString(), size.width / 2f, baseline, paint)
             if (shade > 0f) drawRect(Color.Black.copy(alpha = shade), Offset(0f, y0), Size(size.width, y1 - y0))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 아이콘 건반 (좁은 폰)
+
+/** 아이콘 건반 띠 — 위 건반 4개를 높인 그림 위에 LED + 큰 아이콘 */
+@Composable
+private fun IconKeysBand(
+    band: Band,
+    width: Dp,
+    height: Dp,
+    pxPerUnit: Float,
+    images: DeckImages,
+    state: UiState,
+    actions: TapeActions,
+) {
+    val density = LocalDensity.current
+    // 이 띠 안에서의 위치: 높인 그림 기준 y = 사진 y (0..134 → 0..149, 위쪽 30 단위는 같다)
+    val top = band.top
+    val keys = listOf(KEY_BG, KEY_FS, KEY_SH, KEY_PL)
+    Box(Modifier.width(width).height(height)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = size.width / PHOTO_W
+            val img = images.topTall
+            val k = img.width / PHOTO_W
+            drawImage(
+                img,
+                srcOffset = IntOffset(0, (top * k).roundToInt()),
+                srcSize = IntSize(img.width, ((TALL_SPLIT + TALL_EXTRA - top) * k).roundToInt()),
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                filterQuality = FilterQuality.High,
+            )
+            val cy = (TALL_KEY_TOP + TALL_KEY_H / 2f - top) * s
+            keys.forEachIndexed { i, spot ->
+                val lit = when (i) {
+                    0 -> state.bgPlay
+                    1 -> state.fullScreen
+                    2 -> true
+                    else -> state.portraitLock
+                }
+                // LED — 건반 왼쪽
+                val led = Offset((spot.x + 26f) * s, cy)
+                val kLed = 1.25f
+                if (lit) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.55f), Color.Transparent), center = led, radius = 25f * s),
+                        radius = 25f * s, center = led,
+                    )
+                }
+                drawRoundRect(Color(0xFF0A0A0A), topLeft = Offset(led.x - 8f * kLed * s, led.y - 8f * kLed * s), size = Size(16f * kLed * s, 16f * kLed * s), cornerRadius = CornerRadius(3f * kLed * s))
+                drawRoundRect(
+                    if (lit) Color(0xFFFFAA46) else Color(0xFF46281A),
+                    topLeft = Offset(led.x - 6f * kLed * s, led.y - 6f * kLed * s), size = Size(12f * kLed * s, 12f * kLed * s), cornerRadius = CornerRadius(2f * kLed * s),
+                )
+                if (lit) drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3.5f * s, led.y - 5f * s), size = Size(6f * s, 3.5f * s), cornerRadius = CornerRadius(1f * s))
+                // 아이콘 — LED 오른쪽 끝 ~ 건반 오른쪽 끝의 정가운데 (모든 아이콘이 같은 자리)
+                val cx = ((spot.x + 36f) + (spot.x + spot.w - 6f)) / 2f * s
+                val kind = when (i) {
+                    0 -> "bg"
+                    1 -> "fs"
+                    2 -> when (state.mode) { "S" -> "shuffle"; "O" -> "once"; else -> "loop" }
+                    else -> if (state.portraitLock) "padlock" else "rotlock"
+                }
+                keyIcon(kind, Offset(cx, cy), 1.6f * s, if (lit) Color(0xFFF0AA46) else Color(0xFFCDC8BE))
+            }
+        }
+        // 누르는 자리
+        keys.forEachIndexed { i, spot ->
+            val tap: () -> Unit = when (i) {
+                0 -> actions.onBackground
+                1 -> actions.onFullScreen
+                2 -> actions.onShuffle
+                else -> actions.onPortraitLock
+            }
+            Box(
+                Modifier
+                    .offset { IntOffset((spot.x * pxPerUnit).roundToInt(), ((TALL_KEY_TOP - top) * pxPerUnit).roundToInt()) }
+                    .size(with(density) { (spot.w * pxPerUnit).toDp() }, with(density) { (TALL_KEY_H * pxPerUnit).toDp() })
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tap() },
+            )
+        }
+    }
+}
+
+/**
+ * 건반 아이콘 — u = 아이콘 1 단위의 px. 모든 아이콘은 (0,0) 을 실제 그림의 한가운데로 그린다
+ * (그림마다 쏠림을 재서 바로잡았다 — 회전+자물쇠, 자물쇠).
+ */
+private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
+    fun pt(x: Float, y: Float) = Offset(c.x + x * u, c.y + y * u)
+    val sw = 2.6f * u
+    fun poly(vararg p: Offset, w: Float = sw) {
+        val path = Path().apply { moveTo(p[0].x, p[0].y); for (i in 1 until p.size) lineTo(p[i].x, p[i].y) }
+        drawPath(path, col, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+    fun head(tip: Offset, dx: Float, dy: Float, size: Float) {
+        val l = size * u
+        val nx = -dy
+        val ny = dx
+        val bx = tip.x - dx * l
+        val by = tip.y - dy * l
+        drawPath(
+            Path().apply {
+                moveTo(tip.x, tip.y)
+                lineTo(bx + nx * l * 0.62f, by + ny * l * 0.62f)
+                lineTo(bx - nx * l * 0.62f, by - ny * l * 0.62f)
+                close()
+            },
+            col,
+        )
+    }
+    fun arc(cx: Float, cy: Float, r: Float, from: Float, to: Float, w: Float = sw) =
+        drawArc(col, from, to - from, false, topLeft = pt(cx - r, cy - r), size = Size(2 * r * u, 2 * r * u), style = Stroke(w, cap = StrokeCap.Round))
+    when (kind) {
+        "bg" -> { // 헤드폰
+            arc(0f, 1f, 11f, 190f, 350f)
+            for (sx in listOf(-1f, 1f)) {
+                val x1 = minOf(sx * 13f, sx * 7f)
+                val x2 = maxOf(sx * 13f, sx * 7f)
+                drawRoundRect(col, topLeft = pt(x1, -1f), size = Size((x2 - x1) * u, 12f * u), cornerRadius = CornerRadius(2f * u))
+            }
+        }
+        "fs" -> { // 네 모서리
+            for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) poly(pt(sx * 13f, sy * 4f), pt(sx * 13f, sy * 10f), pt(sx * 6f, sy * 10f))
+        }
+        "loop" -> { // 전체 반복 — 네모 고리
+            poly(pt(-12f, 3f), pt(-12f, -6f), pt(8f, -6f)); head(pt(13f, -6f), 1f, 0f, 6.5f)
+            poly(pt(12f, -3f), pt(12f, 6f), pt(-8f, 6f)); head(pt(-13f, 6f), -1f, 0f, 6.5f)
+        }
+        "shuffle" -> { // 셔플 — 엇갈린 화살표
+            poly(pt(-13f, -7f), pt(-6f, -7f), pt(4f, 7f), pt(9f, 7f)); head(pt(14f, 7f), 1f, 0f, 6.5f)
+            poly(pt(-13f, 7f), pt(-6f, 7f), pt(4f, -7f), pt(9f, -7f)); head(pt(14f, -7f), 1f, 0f, 6.5f)
+        }
+        "once" -> { // 한 번만 →|
+            val o = 0.2f
+            poly(pt(-14f + o, 0f), pt(5f + o, 0f)); head(pt(11f + o, 0f), 1f, 0f, 7f); poly(pt(13.5f + o, -9f), pt(13.5f + o, 9f))
+        }
+        "rotlock" -> { // 세로 고정 꺼짐 — 회전 화살표 + 작은 자물쇠
+            val ox = -0.3f
+            val oy = -0.8f
+            arc(ox, oy, 12f, 200f, 480f)
+            val t = Math.toRadians(480.0)
+            val ex = c.x + (ox + 12f * kotlin.math.cos(t).toFloat()) * u
+            val ey = c.y + (oy + 12f * kotlin.math.sin(t).toFloat()) * u
+            val tx = -kotlin.math.sin(t).toFloat()
+            val ty = kotlin.math.cos(t).toFloat()
+            head(Offset(ex + tx * 4f * u, ey + ty * 4f * u), tx, ty, 6f)
+            arc(ox, oy - 1.5f, 3.5f, 180f, 360f, 2.0f * u)
+            drawRoundRect(col, topLeft = pt(ox - 5f, oy - 1.5f), size = Size(10f * u, 7.5f * u), cornerRadius = CornerRadius(1.3f * u))
+        }
+        else -> { // 세로 고정 켜짐 — 자물쇠
+            val oy = -1f
+            arc(0f, oy - 3f, 7f, 180f, 360f)
+            poly(pt(-7f, oy - 3f), pt(-7f, oy + 1f)); poly(pt(7f, oy - 3f), pt(7f, oy + 1f))
+            drawRoundRect(col, topLeft = pt(-11f, oy), size = Size(22f * u, 13f * u), cornerRadius = CornerRadius(2.5f * u))
+            drawCircle(Color(0xFF1E1A16), radius = 2f * u, center = pt(0f, oy + 6f))
         }
     }
 }

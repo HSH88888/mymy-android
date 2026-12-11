@@ -277,6 +277,8 @@ impl Deck {
                 // 화면 종류 — 길쭉한 화면(폰·폴드 앞면)인지 넓은 화면(폴드 안쪽·태블릿)인지 비율로 판단.
                 // 세로 고정 여부는 앱이 화면 종류마다 따로 기억해 둔 값을 쓴다
                 out.push("KIND", if crate::layout::allow_rotate(w, h) { "wide" } else { "long" });
+                // 위 건반 — 좁은 화면이면 글자 대신 큰 아이콘 건반
+                out.push("KEYS", if crate::layout::icon_keys(l.photo_w) { "icon" } else { "text" });
             }
             // poll \t 위치ms \t 길이ms \t 재생중 \t 영상있음 \t 광고 \t now
             "poll" => self.poll(&parts, now, &mut out),

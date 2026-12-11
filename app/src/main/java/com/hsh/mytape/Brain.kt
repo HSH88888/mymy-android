@@ -72,6 +72,8 @@ object Brain {
         val bands: List<Pair<Float, Float>>,
         /** 화면 돌리기 허락 (길쭉한 폰 화면이면 false — 세로 고정) */
         val rotate: Boolean = true,
+        /** 위 건반을 큰 아이콘 건반으로 (좁은 폰 — Rust 가 글자 크기로 판단) */
+        val iconKeys: Boolean = false,
     )
 
     private val FULL = listOf(0f to 1672f)
@@ -89,6 +91,7 @@ object Brain {
     fun layout(widthDp: Float, heightDp: Float): Plan {
         val reply = send("layout", widthDp.toInt().toString(), heightDp.toInt().toString())
         val rotate = !screenLong(reply, widthDp, heightDp)
+        val icons = reply.firstOrNull { it.first == "KEYS" }?.second?.let { it == "icon" }
         val v = reply.firstOrNull { it.first == "LAYOUT" }?.second
         if (v != null) {
             val p = v.split('\t')
@@ -99,7 +102,8 @@ object Brain {
                 if (a != null && b != null && b > a) a to b else null
             }.orEmpty()
             if (bands.isNotEmpty()) {
-                return Plan(p[0], p.getOrNull(1) == "1", p.getOrNull(2)?.toFloatOrNull() ?: widthDp, bands, rotate)
+                val photoW = p.getOrNull(2)?.toFloatOrNull() ?: widthDp
+                return Plan(p[0], p.getOrNull(1) == "1", photoW, bands, rotate, icons ?: (photoW * 13.75f / 941f < 6.5f))
             }
         }
         val wide = widthDp >= 560f
