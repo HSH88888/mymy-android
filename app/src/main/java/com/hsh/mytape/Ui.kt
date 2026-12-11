@@ -110,6 +110,10 @@ data class UiState(
     val shownMs: Long = 0L,
     /** PORTRAIT LOCK 불 (지금 화면이 세로 고정) */
     val portraitLock: Boolean = false,
+    /** 스킨 (classic · steel · core · sunset · manga) */
+    val skin: String = "classic",
+    /** 스킨 고르는 창이 열렸는지 (BACKGROUND 건반을 3초 넘게 누르면) */
+    val skinPicker: Boolean = false,
     val durationMs: Long = 0L,
     val searching: Boolean = false,
     val listening: Boolean = false,
@@ -161,6 +165,10 @@ data class TapeActions(
     val onRefresh: () -> Unit = {},
     /** 숫자판을 눌렀다 — 지난 시간 ↔ 남은 시간 */
     val onCounter: () -> Unit = {},
+    /** 스킨 바꾸기 */
+    val onSkin: (String) -> Unit = {},
+    /** 스킨 고르는 창 열기·닫기 */
+    val onSkinPicker: (Boolean) -> Unit = {},
     /** 내 테이프 순서 바꾸기 — (곡 id, 지금 보이는 목록에서 옮길 자리) */
     val onMove: (String, Int) -> Unit = { _, _ -> },
     /** 내 테이프 탭 고르기 ("" = 전체) */
@@ -1225,7 +1233,7 @@ internal fun RackTabs(state: UiState, actions: TapeActions, arrow: String?, onTi
     ) {
         Text(
             (if (arrow != null) "$arrow  " else "") + "내 테이프 · ${state.rack.size}",
-            color = Palette.amber.copy(alpha = 0.9f),
+            color = LocalSkin.current.rackLabel,
             fontSize = 12.sp,
             letterSpacing = 1.2.sp,
             modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTitle() },

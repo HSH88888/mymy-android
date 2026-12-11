@@ -103,6 +103,7 @@ class TapeController private constructor(private val app: Context) {
             rack = saved, tape = last, fullScreen = Brain.last.fullScreen, bgPlay = bg, repeatOne = rep, shuffle = shuf, mode = mode,
             tapeMs = Brain.last.tapeMs, sideB = Brain.last.sideB,
             remain = Brain.last.remain, shownMs = Brain.last.shownMs,
+            skin = Skins.byId(prefs.getString("skin", "classic")).id,
         )
         if (!NativeEngine.available) {
             state = state.copy(message = "판단 엔진(.so)을 불러오지 못했어요: ${NativeEngine.loadError}")
@@ -309,6 +310,13 @@ class TapeController private constructor(private val app: Context) {
         onRepeat = { run(Brain.send("repeat")) },
         onCounter = { run(Brain.send("remain")) },
         onPortraitLock = { togglePortraitLock() },
+        onSkin = { id ->
+            val skin = Skins.byId(id).id
+            prefs.edit().putString("skin", skin).apply()
+            state = state.copy(skin = skin)
+            DebugLog.add("스킨 → $skin")
+        },
+        onSkinPicker = { open -> state = state.copy(skinPicker = open) },
         onRefresh = { run(emptyList()) },
         onShuffle = { run(Brain.send("mode")) },
         onToggleList = { state = state.copy(listOpen = !state.listOpen) },

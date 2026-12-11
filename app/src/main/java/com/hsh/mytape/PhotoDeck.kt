@@ -7,6 +7,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -220,6 +226,7 @@ private val KEY_SPOTS = listOf(
 
 /** 사진 그림들 — 한 번만 읽는다 */
 private class DeckImages(
+    val skin: Skin,
     val base: ImageBitmap,
     val metal: ImageBitmap,
     /** 펼친 가로 바탕 — 데크와 같은 밝기의 고른 금속 결 */
@@ -234,24 +241,24 @@ private class DeckImages(
 )
 
 @Composable
-private fun rememberDeckImages(): DeckImages {
-    val base = ImageBitmap.imageResource(R.drawable.deck_base)
-    val metal = ImageBitmap.imageResource(R.drawable.metal_tile)
-    val metalEven = ImageBitmap.imageResource(R.drawable.metal_even)
-    val topTall = ImageBitmap.imageResource(R.drawable.top_tall)
-    val hubL = ImageBitmap.imageResource(R.drawable.hub_l)
-    val hubR = ImageBitmap.imageResource(R.drawable.hub_r)
+private fun rememberDeckImages(skin: Skin): DeckImages {
+    val base = ImageBitmap.imageResource(skin.deck)
+    val metal = ImageBitmap.imageResource(skin.metal)
+    val metalEven = ImageBitmap.imageResource(skin.metalEven)
+    val topTall = ImageBitmap.imageResource(skin.topTall)
+    val hubL = ImageBitmap.imageResource(skin.hubL)
+    val hubR = ImageBitmap.imageResource(skin.hubR)
     val pack = ImageBitmap.imageResource(R.drawable.pack)
     val glass = ImageBitmap.imageResource(R.drawable.glass)
     val badgeB = ImageBitmap.imageResource(R.drawable.badge_b)
-    val rew = ImageBitmap.imageResource(R.drawable.lit_rew)
-    val play = ImageBitmap.imageResource(R.drawable.lit_play)
-    val pause = ImageBitmap.imageResource(R.drawable.lit_pause)
-    val stop = ImageBitmap.imageResource(R.drawable.lit_stop)
-    val ff = ImageBitmap.imageResource(R.drawable.lit_ff)
-    return remember(base) {
+    val rew = ImageBitmap.imageResource(skin.lit[0])
+    val play = ImageBitmap.imageResource(skin.lit[1])
+    val pause = ImageBitmap.imageResource(skin.lit[2])
+    val stop = ImageBitmap.imageResource(skin.lit[3])
+    val ff = ImageBitmap.imageResource(skin.lit[4])
+    return remember(skin.id, base) {
         DeckImages(
-            base, metal, metalEven, topTall, listOf(hubL, hubR), pack, glass, badgeB,
+            skin, base, metal, metalEven, topTall, listOf(hubL, hubR), pack, glass, badgeB,
             mapOf(KeyId.REW to rew, KeyId.PLAY to play, KeyId.PAUSE to pause, KeyId.STOP to stop, KeyId.FF to ff),
         )
     }
@@ -290,7 +297,15 @@ private fun Modifier.photoMetal(images: DeckImages, even: Boolean = false): Modi
  */
 @Composable
 fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: Boolean) {
-    val images = rememberDeckImages()
+    val skin = Skins.byId(state.skin)
+    androidx.compose.runtime.CompositionLocalProvider(LocalSkin provides skin) {
+        PhotoTapeBody(state, actions, query, live, skin)
+    }
+}
+
+@Composable
+private fun PhotoTapeBody(state: UiState, actions: TapeActions, query: String, live: Boolean, skin: Skin) {
+    val images = rememberDeckImages(skin)
     val spin = rememberSpin(state.playing && live, state)
     BoxWithConstraints(Modifier.fillMaxSize().photoMetal(images)) {
         // 화면 비율에 맞는 배치는 Rust 판단 엔진이 고른다 (사진 한 장 / 띠 쌓기 / 오른쪽 랙 …)
@@ -353,6 +368,7 @@ fun PhotoTapeScreen(state: UiState, actions: TapeActions, query: String, live: B
             BottomRack(state, actions, peek, images)
         }
         LogOverlay(state, actions)
+        if (state.skinPicker) SkinPicker(state, actions)
     }
 }
 
@@ -535,7 +551,7 @@ private fun PhotoBand(
             }
             if (LED.y in band.top..band.bottom && (!state.playing || state.remain)) {
                 // 멈춰 있거나 숫자판이 남은 시간을 보이는 중이면 카운터 옆 불을 끈다
-                drawCircle(Color(0xFF1A1714).copy(alpha = 0.78f), radius = 11f * s, center = Offset(LED.x * s, (LED.y - band.top) * s))
+                drawCircle(images.skin.ledCover, radius = 11f * s, center = Offset(LED.x * s, (LED.y - band.top) * s))
             }
         }
 
@@ -555,7 +571,7 @@ private fun PhotoBand(
             Box(Modifier.at(TITLE), contentAlignment = Alignment.BottomCenter) {
                 Text(
                     shortTitle(title, 90),
-                    color = Color(0xFF2A241D),
+                    color = images.skin.titleInk,
                     fontFamily = Palette.hand,
                     fontSize = units(size),
                     lineHeight = units(size),
@@ -576,8 +592,8 @@ private fun PhotoBand(
                     value = query,
                     onValueChange = actions.onQuery,
                     singleLine = true,
-                    textStyle = TextStyle(color = Palette.text, fontSize = units(30f)),
-                    cursorBrush = SolidColor(Palette.amber),
+                    textStyle = TextStyle(color = images.skin.searchText, fontSize = units(30f)),
+                    cursorBrush = SolidColor(images.skin.glow),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                     modifier = Modifier.fillMaxSize().focusRequester(focus),
@@ -590,7 +606,7 @@ private fun PhotoBand(
                                         state.searching -> "찾는 중…"
                                         else -> "Search music…"
                                     },
-                                    color = if (state.listening) Palette.amber else Color(0xFF77736D),
+                                    color = if (state.listening) images.skin.glow else images.skin.searchHint,
                                     fontSize = units(30f),
                                     maxLines = 1,
                                 )
@@ -604,7 +620,7 @@ private fun PhotoBand(
             Box(Modifier.at(SEARCH_ICON).tap { if (query.isBlank()) openKeyboard() else submit() })
             if (query.isNotEmpty()) {
                 Box(Modifier.at(CLEAR_X).tap { actions.onQuery("") }, contentAlignment = Alignment.Center) {
-                    Text("✕", color = Color(0xFF8A857D), fontSize = units(24f))
+                    Text("✕", color = images.skin.searchHint, fontSize = units(24f))
                 }
             }
             Box(
@@ -614,12 +630,12 @@ private fun PhotoBand(
                         val r = size.minDimension * 0.62f
                         drawCircle(
                             Brush.radialGradient(
-                                listOf(Palette.amber.copy(alpha = 0.75f), Palette.amber.copy(alpha = 0.25f), Color.Transparent),
+                                listOf(images.skin.glow.copy(alpha = 0.75f), images.skin.glow.copy(alpha = 0.25f), Color.Transparent),
                                 center = center, radius = r,
                             ),
                             radius = r,
                         )
-                        drawCircle(Palette.amberHot, radius = r * 0.62f, style = Stroke(2.2f * pxPerUnit))
+                        drawCircle(images.skin.ledOn, radius = r * 0.62f, style = Stroke(2.2f * pxPerUnit))
                     }
                 }.tap { actions.onMic() },
             )
@@ -678,11 +694,11 @@ private fun PhotoBand(
                         val cx = size.width / 2
                         val half = 26f * pxPerUnit
                         drawLine(
-                            Palette.amberDeep.copy(alpha = 0.55f), Offset(cx - half, size.height * 0.4f),
+                            images.skin.glowDeep.copy(alpha = 0.55f), Offset(cx - half, size.height * 0.4f),
                             Offset(cx + half, size.height * 0.4f), 9f * pxPerUnit, StrokeCap.Round,
                         )
                         drawLine(
-                            Palette.amberHot, Offset(cx - half, size.height * 0.4f),
+                            images.skin.ledOn, Offset(cx - half, size.height * 0.4f),
                             Offset(cx + half, size.height * 0.4f), 4f * pxPerUnit, StrokeCap.Round,
                         )
                     }
@@ -931,6 +947,7 @@ private fun Modifier.tap(onTap: () -> Unit): Modifier =
 /** 카운터 줄의 작은 버튼(REPEAT·SHUFFLE) — 가운데 LED, 누르면 살짝 어둡게 */
 @Composable
 private fun LedButton(modifier: Modifier, led: Offset, spot: Spot, lit: Boolean, pxPerUnit: Float, onTap: () -> Unit) {
+    val skin = LocalSkin.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
@@ -947,17 +964,17 @@ private fun LedButton(modifier: Modifier, led: Offset, spot: Spot, lit: Boolean,
                 }
                 if (lit) {
                     drawCircle(
-                        Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.6f), Color.Transparent), center = c, radius = 18f * s),
+                        Brush.radialGradient(listOf(skin.glow.copy(alpha = 0.6f), Color.Transparent), center = c, radius = 18f * s),
                         radius = 18f * s, center = c,
                     )
                 }
                 drawRoundRect(Color(0xFF0A0A0A), topLeft = Offset(c.x - 7f * s, c.y - 7f * s), size = Size(14f * s, 14f * s), cornerRadius = CornerRadius(3f * s))
                 drawRoundRect(
-                    if (lit) Color(0xFFFFAA46) else Color(0xFF46281A),
+                    if (lit) skin.ledOn else skin.ledOff,
                     topLeft = Offset(c.x - 5f * s, c.y - 5f * s), size = Size(10f * s, 10f * s), cornerRadius = CornerRadius(2f * s),
                 )
                 if (lit) {
-                    drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(c.x - 2.5f * s, c.y - 3.5f * s), size = Size(4f * s, 2.5f * s), cornerRadius = CornerRadius(1f * s))
+                    drawRoundRect(skin.ledShine, topLeft = Offset(c.x - 2.5f * s, c.y - 3.5f * s), size = Size(4f * s, 2.5f * s), cornerRadius = CornerRadius(1f * s))
                 }
             }
             .clickable(interactionSource = source, indication = null) { onTap() },
@@ -1253,16 +1270,16 @@ private fun IconKeysBand(
                 val kLed = 1.25f
                 if (lit) {
                     drawCircle(
-                        Brush.radialGradient(listOf(Palette.amber.copy(alpha = 0.55f), Color.Transparent), center = led, radius = 25f * s),
+                        Brush.radialGradient(listOf(images.skin.glow.copy(alpha = 0.55f), Color.Transparent), center = led, radius = 25f * s),
                         radius = 25f * s, center = led,
                     )
                 }
                 drawRoundRect(Color(0xFF0A0A0A), topLeft = Offset(led.x - 8f * kLed * s, led.y - 8f * kLed * s), size = Size(16f * kLed * s, 16f * kLed * s), cornerRadius = CornerRadius(3f * kLed * s))
                 drawRoundRect(
-                    if (lit) Color(0xFFFFAA46) else Color(0xFF46281A),
+                    if (lit) images.skin.ledOn else images.skin.ledOff,
                     topLeft = Offset(led.x - 6f * kLed * s, led.y - 6f * kLed * s), size = Size(12f * kLed * s, 12f * kLed * s), cornerRadius = CornerRadius(2f * kLed * s),
                 )
-                if (lit) drawRoundRect(Color(0xFFFFE1AA), topLeft = Offset(led.x - 3.5f * s, led.y - 5f * s), size = Size(6f * s, 3.5f * s), cornerRadius = CornerRadius(1f * s))
+                if (lit) drawRoundRect(images.skin.ledShine, topLeft = Offset(led.x - 3.5f * s, led.y - 5f * s), size = Size(6f * s, 3.5f * s), cornerRadius = CornerRadius(1f * s))
                 // 아이콘 — LED 가운데 ~ 건반 윗면 오른쪽 끝의 정가운데 (모든 아이콘이 같은 자리)
                 val cx = ((spot.x + LED_X) + (spot.x + FACE_RIGHT)) / 2f * s
                 val kind = when (i) {
@@ -1271,10 +1288,11 @@ private fun IconKeysBand(
                     2 -> when (state.mode) { "S" -> "shuffle"; "O" -> "once"; else -> "loop" }
                     else -> if (state.portraitLock) "padlock" else "rotlock"
                 }
-                keyIcon(kind, Offset(cx, cy), 1.6f * s, if (lit) Color(0xFFF0AA46) else Color(0xFFCDC8BE))
+                keyIcon(kind, Offset(cx, cy), 1.6f * s, if (lit) images.skin.iconOn else images.skin.iconOff)
             }
         }
         // 누르는 자리
+        val act by androidx.compose.runtime.rememberUpdatedState(actions)
         keys.forEachIndexed { i, spot ->
             val tap: () -> Unit = when (i) {
                 0 -> actions.onBackground
@@ -1282,12 +1300,35 @@ private fun IconKeysBand(
                 2 -> actions.onShuffle
                 else -> actions.onPortraitLock
             }
-            Box(
-                Modifier
-                    .offset { IntOffset((spot.x * pxPerUnit).roundToInt(), ((TALL_KEY_TOP - top) * pxPerUnit).roundToInt()) }
-                    .size(with(density) { (spot.w * pxPerUnit).toDp() }, with(density) { (TALL_KEY_H * pxPerUnit).toDp() })
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tap() },
-            )
+            val place = Modifier
+                .offset { IntOffset((spot.x * pxPerUnit).roundToInt(), ((TALL_KEY_TOP - top) * pxPerUnit).roundToInt()) }
+                .size(with(density) { (spot.w * pxPerUnit).toDp() }, with(density) { (TALL_KEY_H * pxPerUnit).toDp() })
+            if (i == 0) {
+                // BACKGROUND — 짧게 누르면 배경 재생 켜고 끄기, 3초 넘게 누르고 있으면 스킨 고르는 창 (숨은 기능)
+                Box(
+                    place.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var held = true
+                            val up = withTimeoutOrNull(SKIN_HOLD_MS) {
+                                val r = waitForUpOrCancellation()
+                                held = false
+                                r
+                            }
+                            if (held) {
+                                act.onSkinPicker(true)
+                                // 손을 뗄 때 배경 재생이 바뀌지 않게 — 뗄 때까지 기다리기만 한다
+                                waitForUpOrCancellation()?.consume()
+                            } else if (up != null) {
+                                up.consume()
+                                act.onBackground()
+                            }
+                        }
+                    },
+                )
+            } else {
+                Box(place.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tap() })
+            }
         }
     }
 }
@@ -1377,6 +1418,108 @@ private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
             poly(listOf(pt(-7f, oy - 3f), pt(-7f, oy + 1f))); poly(listOf(pt(7f, oy - 3f), pt(7f, oy + 1f)))
             drawRoundRect(col, topLeft = pt(-11f, oy), size = Size(22f * u, 13f * u), cornerRadius = CornerRadius(2.5f * u))
             drawCircle(Color(0xFF1E1A16), radius = 2f * u, center = pt(0f, oy + 6f))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 스킨 고르는 창 (숨은 기능)
+
+/** BACKGROUND 건반을 이만큼 누르고 있으면 스킨 고르는 창 */
+private const val SKIN_HOLD_MS = 3000L
+
+/**
+ * 스킨 고르는 창 — 위 3개, 아래 2개 카드. 누르면 바로 바뀌고(창은 그대로), ✕·바깥·뒤로 가기로 닫는다.
+ * 고른 스킨은 다음에 켜도 그대로.
+ */
+@Composable
+private fun SkinPicker(state: UiState, actions: TapeActions) {
+    androidx.activity.compose.BackHandler { actions.onSkinPicker(false) }
+    val amber = Color(0xFFF0AA46)
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.66f))
+            .pointerInput(Unit) { detectTapGestures { actions.onSkinPicker(false) } },
+        contentAlignment = Alignment.Center,
+    ) {
+        val panelW = min(maxWidth.value * 0.92f, 520f).dp
+        val pad = 18.dp
+        val gap = 14.dp
+        val cardW = (panelW - pad * 2 - gap * 2) / 3
+        Column(
+            Modifier
+                .width(panelW)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF2A2825), Color(0xFF1A1917))))
+                .border(1.5.dp, Color(0xFF5A5650), RoundedCornerShape(20.dp))
+                // 창 안을 눌러도 닫히지 않게
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(pad),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("SKIN", color = Color(0xFFEBE4D7), fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("데크 모양 고르기", color = Color(0xFFA0988C), fontSize = 14.sp)
+                }
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1C1A18))
+                        .border(1.dp, Color(0xFF55514B), CircleShape)
+                        .clickable { actions.onSkinPicker(false) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("✕", color = Color(0xFFDCD6C8), fontSize = 16.sp) }
+            }
+            Spacer(Modifier.height(16.dp))
+            Skins.all.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
+                    row.forEach { skin ->
+                        val sel = skin.id == state.skin
+                        Column(
+                            Modifier
+                                .width(cardW)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { actions.onSkin(skin.id) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box {
+                                androidx.compose.foundation.Image(
+                                    androidx.compose.ui.res.painterResource(skin.thumb),
+                                    contentDescription = skin.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(300f / 499f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .border(if (sel) 3.dp else 1.dp, if (sel) amber else Color(0xFF46423D), RoundedCornerShape(9.dp)),
+                                )
+                                if (sel) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(5.dp)
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(amber),
+                                        contentAlignment = Alignment.Center,
+                                    ) { Text("✓", color = Color(0xFF1E140A), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                skin.name, color = if (sel) amber else Color(0xFFE6E0D4), fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
+                            )
+                            Text(skin.sub, color = Color(0xFF969084), fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            Text(
+                "누르면 바로 바뀌어요 · 다음에 켜도 그대로",
+                color = Color(0xFF827C72), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

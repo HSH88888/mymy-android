@@ -101,6 +101,22 @@ class PreviewTest {
         render(statePlaying().copy(sideB = true, tapeMs = 30L * 60_000), "", "$dir/mytape-cover-sideb-preview.png")
     }
 
+    // 스킨 — 흰 스테인리스·사이버 3가지, 그리고 고르는 창
+    @Test
+    fun skinSteel() = render(statePlaying().copy(skin = "steel"), "", "$dir/mytape-skin-steel-preview.png")
+
+    @Test
+    fun skinCore() = render(statePlaying().copy(skin = "core"), "", "$dir/mytape-skin-core-preview.png")
+
+    @Test
+    fun skinSunset() = render(statePlaying().copy(skin = "sunset"), "", "$dir/mytape-skin-sunset-preview.png")
+
+    @Test
+    fun skinManga() = render(statePlaying().copy(skin = "manga"), "", "$dir/mytape-skin-manga-preview.png")
+
+    @Test
+    fun skinPicker() = render(statePlaying().copy(skinPicker = true, skin = "core"), "", "$dir/mytape-skin-picker-preview.png")
+
     @Test
     fun coverRackOpen() {
         render(statePlaying(listOf(rack[0], Tape("newTapeId01", "새로 찾은 곡 (별 안 누름)", "x", 200))).copy(listOpen = true, tab = "B"), "lofi", "$dir/mytape-cover-rack-preview.png")
