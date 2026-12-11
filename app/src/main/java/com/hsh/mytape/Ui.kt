@@ -845,27 +845,50 @@ private val labelColors = listOf(
 @Composable
 internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier, showTabs: Boolean = true) {
     val shape = RoundedCornerShape(10.dp)
+    // 랙 색은 스킨 따라 (테이프 줄은 모든 스킨에서 그대로)
+    val rk = LocalSkin.current.rack
     Box(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFF2A2117), Color(0xFF171209), Color(0xFF201810)))
-            )
-            .border(1.dp, Color(0xFF3B3126), shape)
+            .background(Brush.verticalGradient(rk.panel))
+            .border(rk.edgeWidth.dp, rk.edge, shape)
             .drawBehind {
-                // 나무 결
+                // 판 결 (나무 결 · 스캔 줄)
                 var s = 991L
                 fun r(): Float {
                     s = (s * 6364136223846793005L + 1442695040888963407L)
                     return ((s ushr 33).toFloat() / 2147483648f)
                 }
-                for (i in 0 until 9) {
+                for (i in 0 until rk.grainLines) {
                     val y = r() * size.height
                     drawLine(
-                        Color(0xFF6B5334).copy(alpha = 0.06f + r() * 0.05f),
+                        rk.grain.copy(alpha = rk.grainAlpha * (0.7f + r() * 0.6f)),
                         Offset(0f, y), Offset(size.width, y), (1 + r() * 3).dp.toPx(),
                     )
+                }
+                // 모서리 망점 (오른쪽 위 · 왼쪽 아래)
+                rk.dots?.let { dot ->
+                    val step = 10.dp.toPx()
+                    for ((cx, cy, sx, sy) in listOf(
+                        listOf(size.width - step, step, -1f, 1f), listOf(step, size.height - step, 1f, -1f),
+                    )) {
+                        for (i in 0 until 12) for (j in 0 until 9) {
+                            val rr = (3.6f - 0.27f * (i + j)).dp.toPx()
+                            if (rr > 0.3f) drawCircle(dot.copy(alpha = 0.55f), rr, Offset(cx + sx * i * step, cy + sy * j * step))
+                        }
+                    }
+                }
+                // 네온 — 판 안쪽 테두리 빛
+                rk.glow?.let { g ->
+                    for (k in 1..4) {
+                        val inset = (k * 2.5f).dp.toPx()
+                        drawRoundRect(
+                            g.copy(alpha = 0.22f / k), topLeft = Offset(inset, inset),
+                            size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                            cornerRadius = CornerRadius(10.dp.toPx() - inset / 2), style = Stroke(2.5.dp.toPx()),
+                        )
+                    }
                 }
             },
     ) {
@@ -1036,6 +1059,7 @@ internal fun RackPanel(state: UiState, actions: TapeActions, modifier: Modifier,
 /** 테이프 한 장 밑의 나무 선반 턱 */
 @Composable
 private fun ShelfBar() {
+    val rk = LocalSkin.current.rack
     Box(
         Modifier
             .fillMaxWidth()
@@ -1044,13 +1068,13 @@ private fun ShelfBar() {
             .drawBehind {
                 drawRect(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF6B5334).copy(alpha = 0.55f), Color(0xFF3A2C1B).copy(alpha = 0.25f), Color.Transparent),
+                        listOf(rk.shelf.copy(alpha = 0.55f), rk.shelf.copy(alpha = 0.22f), Color.Transparent),
                     ),
                     topLeft = Offset(0f, 0f),
                     size = Size(size.width, size.height * 0.75f),
                 )
                 drawLine(
-                    Color(0xFF9C7B4C).copy(alpha = 0.30f),
+                    rk.shelfLine.copy(alpha = 0.30f),
                     Offset(0f, 0.5.dp.toPx()), Offset(size.width, 0.5.dp.toPx()), 1.dp.toPx(),
                 )
             },
@@ -1059,14 +1083,15 @@ private fun ShelfBar() {
 
 @Composable
 private fun ShelfLabel(text: String) {
+    val rk = LocalSkin.current.rack
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = Palette.amber.copy(alpha = 0.8f), fontSize = 8.sp, letterSpacing = 1.8.sp)
+        Text(text, color = rk.head, fontSize = 8.sp, letterSpacing = 1.8.sp)
         Spacer(Modifier.width(8.dp))
         Box(
             Modifier
                 .weight(1f)
                 .height(1.dp)
-                .background(Brush.horizontalGradient(listOf(Palette.amberDeep.copy(alpha = 0.30f), Color.Transparent))),
+                .background(Brush.horizontalGradient(listOf(rk.headLine, Color.Transparent))),
         )
     }
 }
@@ -1239,6 +1264,7 @@ internal fun RackTabs(state: UiState, actions: TapeActions, arrow: String?, onTi
             modifier = Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTitle() },
         )
         Spacer(Modifier.width(12.dp))
+        val rk = LocalSkin.current.rack
         val letters = Tapes.sides(state.rack)
         (listOf("") + letters).forEach { t ->
             val on = state.tab == t
@@ -1248,15 +1274,15 @@ internal fun RackTabs(state: UiState, actions: TapeActions, arrow: String?, onTi
                     .height(24.dp)
                     .widthIn(min = 28.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(if (on) Palette.amber else Color(0xFF221E1A))
-                    .border(1.dp, if (on) Palette.amber else Color(0xFF50422F), RoundedCornerShape(5.dp))
+                    .background(if (on) Palette.amber else rk.chipBg)
+                    .border(1.dp, if (on) Palette.amber else rk.chipBorder, RoundedCornerShape(5.dp))
                     .clickable { actions.onTab(t) }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     if (t.isEmpty()) "전체" else t,
-                    color = if (on) Color(0xFF1E160E) else Color(0xFFDCCCAC),
+                    color = if (on) Color(0xFF1E160E) else rk.chipText,
                     fontSize = if (t.isEmpty()) 11.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                 )

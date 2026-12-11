@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
@@ -266,7 +267,7 @@ private fun rememberDeckImages(skin: Skin): DeckImages {
 
 /** 사진과 같은 브러시드 메탈로 빈 곳을 채운다 — 사진 맨 위 결을 화면 폭에 맞춰 늘이고, 위아래로 뒤집어 가며 잇는다 */
 private fun Modifier.photoMetal(images: DeckImages, even: Boolean = false): Modifier = this
-    .background(Color(0xFF151619))
+    .background(images.skin.rack.sheet.last())
     .drawBehind {
         val img = if (even) images.metalEven else images.metal
         val w = size.width
@@ -344,7 +345,7 @@ private fun PhotoTapeBody(state: UiState, actions: TapeActions, query: String, l
                         Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.amberDeep.copy(alpha = 0.5f), Color.Transparent))),
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, images.skin.rack.headLine, Color.Transparent))),
                     )
                     RackPanel(state, actions, Modifier.weight(1f).padding(8.dp), showTabs = false)
                     MessageLine(state, actions)
@@ -1013,18 +1014,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.metalPlate(images: 
             flip = !flip
         }
     }
-    drawRect(Color.Black.copy(alpha = 0.15f))
+    val rk = images.skin.rack
+    drawRect(rk.plateShade)
     // 윗모서리 빛 (접은 화면의 끌어 올리는 랙 모서리)
-    if (!even) drawLine(Color(0xFF78736C), Offset(0f, 0.5f), Offset(w, 0.5f), 1.dp.toPx())
+    if (!even) drawLine(rk.plateTop, Offset(0f, 0.5f), Offset(w, 0.5f), 1.dp.toPx())
     // 안쪽 홈 테두리 (위아래 여백 같게)
     val inset = 6.dp.toPx()
     val side = 4.dp.toPx()
     drawRoundRect(
-        Color(0xFF0A0A0A), topLeft = Offset(side, inset), size = Size(w - 2 * side, size.height - 2 * inset),
+        rk.plateLine, topLeft = Offset(side, inset), size = Size(w - 2 * side, size.height - 2 * inset),
         cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()),
     )
     drawRoundRect(
-        Color(0xFF5F5C56), topLeft = Offset(side + 1.5.dp.toPx(), inset + 1.5.dp.toPx()),
+        rk.plateLine2, topLeft = Offset(side + 1.5.dp.toPx(), inset + 1.5.dp.toPx()),
         size = Size(w - 2 * side - 3.dp.toPx(), size.height - 2 * inset - 3.dp.toPx()),
         cornerRadius = CornerRadius(7.dp.toPx()), style = Stroke(1.dp.toPx()),
     )
@@ -1033,11 +1035,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.metalPlate(images: 
     val r = 6.dp.toPx()
     for (sx in listOf(16.dp.toPx(), w - 16.dp.toPx())) {
         val c = Offset(sx, cy)
-        drawCircle(Color(0xFF28282A), radius = r, center = c)
-        drawCircle(Color(0xFF6E6C68), radius = r, center = c, style = Stroke(1.dp.toPx()))
+        drawCircle(rk.screw, radius = r, center = c)
+        drawCircle(rk.screwRim, radius = r, center = c, style = Stroke(1.dp.toPx()))
         val k = r * 0.66f
-        drawLine(Color(0xFF0F0F0F), Offset(c.x - k, c.y), Offset(c.x + k, c.y), 2.dp.toPx())
-        drawLine(Color(0xFF0F0F0F), Offset(c.x, c.y - k), Offset(c.x, c.y + k), 2.dp.toPx())
+        drawLine(rk.screwCross, Offset(c.x - k, c.y), Offset(c.x + k, c.y), 2.dp.toPx())
+        drawLine(rk.screwCross, Offset(c.x, c.y - k), Offset(c.x, c.y + k), 2.dp.toPx())
     }
 }
 
@@ -1092,7 +1094,7 @@ private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp, images: D
                 .height(sheetH)
                 .offset { IntOffset(0, offset.value.roundToInt()) }
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF26231F), Color(0xFF15120E)))),
+                .background(Brush.verticalGradient(images.skin.rack.sheet)),
         ) {
             // 금속 판 (손잡이 대신) — 판 전체를 밀어 올리고 내리거나 눌러서 열고 닫는다
             Box(
@@ -1113,7 +1115,7 @@ private fun BottomRack(state: UiState, actions: TapeActions, peek: Dp, images: D
                 Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, Palette.amberDeep.copy(alpha = 0.5f), Color.Transparent))),
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, images.skin.rack.headLine, Color.Transparent))),
             )
             RackPanel(state, actions, Modifier.weight(1f).padding(8.dp), showTabs = false)
         }
@@ -1304,7 +1306,7 @@ private fun IconKeysBand(
                 .offset { IntOffset((spot.x * pxPerUnit).roundToInt(), ((TALL_KEY_TOP - top) * pxPerUnit).roundToInt()) }
                 .size(with(density) { (spot.w * pxPerUnit).toDp() }, with(density) { (TALL_KEY_H * pxPerUnit).toDp() })
             if (i == 0) {
-                // BACKGROUND — 짧게 누르면 배경 재생 켜고 끄기, 3초 넘게 누르고 있으면 스킨 고르는 창 (숨은 기능)
+                // BACKGROUND — 짧게 누르면 배경 재생 켜고 끄기, 2초 넘게 누르고 있으면 스킨 고르는 창 (숨은 기능)
                 Box(
                     place.pointerInput(Unit) {
                         awaitEachGesture {
@@ -1425,7 +1427,7 @@ private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
 // ------------------------------------------------------------------ 스킨 고르는 창 (숨은 기능)
 
 /** BACKGROUND 건반을 이만큼 누르고 있으면 스킨 고르는 창 */
-private const val SKIN_HOLD_MS = 3000L
+private const val SKIN_HOLD_MS = 2000L
 
 /**
  * 스킨 고르는 창 — 위 3개, 아래 2개 카드. 누르면 바로 바뀌고(창은 그대로), ✕·바깥·뒤로 가기로 닫는다.
@@ -1454,6 +1456,8 @@ private fun SkinPicker(state: UiState, actions: TapeActions) {
                 .border(1.5.dp, Color(0xFF5A5650), RoundedCornerShape(20.dp))
                 // 창 안을 눌러도 닫히지 않게
                 .pointerInput(Unit) { detectTapGestures { } }
+                .heightIn(max = maxHeight * 0.92f)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(pad),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

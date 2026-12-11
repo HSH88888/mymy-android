@@ -115,6 +115,24 @@ class PreviewTest {
     fun skinManga() = render(statePlaying().copy(skin = "manga"), "", "$dir/mytape-skin-manga-preview.png")
 
     @Test
+    fun skinStainless() = render(statePlaying().copy(skin = "stainless"), "", "$dir/mytape-skin-stainless-preview.png")
+
+    @Test
+    fun skinNeon() = render(statePlaying().copy(skin = "neon"), "", "$dir/mytape-skin-neon-preview.png")
+
+    @Test
+    fun skinNeonRack() = render(
+        statePlaying(listOf(rack[0], Tape("newTapeId01", "새로 찾은 곡 (별 안 누름)", "x", 200))).copy(listOpen = true, tab = "B", skin = "neon"),
+        "lofi", "$dir/mytape-skin-neon-rack-preview.png",
+    )
+
+    @Test
+    fun skinStainlessRack() = render(
+        statePlaying(listOf(rack[0], Tape("newTapeId01", "새로 찾은 곡 (별 안 누름)", "x", 200))).copy(listOpen = true, tab = "B", skin = "stainless"),
+        "lofi", "$dir/mytape-skin-stainless-rack-preview.png",
+    )
+
+    @Test
     fun skinPicker() = render(statePlaying().copy(skinPicker = true, skin = "core"), "", "$dir/mytape-skin-picker-preview.png")
 
     @Test
