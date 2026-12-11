@@ -145,6 +145,15 @@ class PreviewTest {
     )
 
     @Test
+    fun skinLime() = render(statePlaying().copy(skin = "lime"), "", "$dir/mytape-skin-lime-preview.png")
+
+    @Test
+    fun skinMoon() = render(statePlaying().copy(skin = "moon"), "", "$dir/mytape-skin-moon-preview.png")
+
+    @Test
+    fun skinSky() = render(statePlaying().copy(skin = "sky"), "", "$dir/mytape-skin-sky-preview.png")
+
+    @Test
     fun skinPicker() = render(statePlaying().copy(skinPicker = true, skin = "core"), "", "$dir/mytape-skin-picker-preview.png")
 
     @Test

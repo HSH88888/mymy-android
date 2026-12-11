@@ -268,7 +268,70 @@ object Skins {
         ),
     )
 
-    val all = listOf(CLASSIC, STEEL, STAINLESS, CORE, SUNSET, MANGA, NEON, DUO, VIOLET)
+    val LIME = Skin(
+        "lime", "LIME RUSH", "라임 · 만화", R.drawable.skin_thumb_lime,
+        R.drawable.deck_base_lime, R.drawable.top_tall_lime, R.drawable.metal_tile_lime, R.drawable.metal_even_lime,
+        R.drawable.hub_l, R.drawable.hub_r, lit("manga"),
+        ledOn = Color(0xFFF02828), ledOff = Color(0xFF4A1010), ledShine = Color(0xFFFFC0C0),
+        glow = Color(0xFFF02828), glowDeep = Color(0xFF8A0A10),
+        iconOn = Color(0xFFF02828), iconOff = Color(0xFF10162F),
+        ledCover = Color(0xE67896B4),
+        titleInk = Color(0xFFB4F014), searchText = Color(0xFFEBF5FF), searchHint = Color(0xFFB4C8DC),
+        rackLabel = Color(0xFF10162F),
+        rack = RackColors(
+            panel = listOf(Color(0xFF9CBCDC), Color(0xFF7A9CC0), Color(0xFF90B2D4)), edge = Color(0xFF10162F), edgeWidth = 3f,
+            grainAlpha = 0f, grainLines = 0, dots = Color(0xFFDC1E28),
+            head = Color(0xFF10162F), headLine = Color(0xFF10162F), shelf = Color(0xFF10162F), shelfLine = Color(0xFFD8F0FF),
+            sheet = listOf(Color(0xFF7A9CC0), Color(0xFF5A7CA0)),
+            plateLine = Color(0xFF10162F), plateLine2 = Color(0xFFD8F0FF), plateTop = Color(0xFFD8F0FF),
+            screw = Color(0xFFB4F014), screwRim = Color(0xFF10162F), screwCross = Color(0xFF10162F), plateShade = Color(0x0A000000),
+            chipBg = Color(0xFF7A9CC0), chipBorder = Color(0xFF10162F), chipText = Color(0xFF10162F),
+        ),
+    )
+
+    val MOON = Skin(
+        "moon", "MOON ORBIT", "우주 · 달", R.drawable.skin_thumb_moon,
+        R.drawable.deck_base_moon, R.drawable.top_tall_moon, R.drawable.metal_tile_moon, R.drawable.metal_even_moon,
+        R.drawable.hub_l, R.drawable.hub_r, lit("sunset"),
+        ledOn = Color(0xFF5AE6FF), ledOff = Color(0xFF0A3040), ledShine = Color(0xFFD0F8FF),
+        glow = Color(0xFF50DCFF), glowDeep = Color(0xFF1A7A90),
+        iconOn = Color(0xFF0090C0), iconOff = Color(0xFF14182A),
+        ledCover = Color(0xE60E1220),
+        titleInk = Color(0xFF1E3C6E), searchText = Color(0xFFE8F4FF), searchHint = Color(0xFF8C9AB4),
+        rackLabel = Color(0xFFE8F4FF),
+        rack = RackColors(
+            panel = listOf(Color(0xFF141A2A), Color(0xFF0A0E18), Color(0xFF121828)), edge = Color(0xFF50DCFF), edgeWidth = 1.5f,
+            glow = Color(0xFF50DCFF), grain = Color(0xFFE6ECFF), grainAlpha = 0.05f, grainLines = 6,
+            head = Color(0xFFFFE014), headLine = Color(0xCC50DCFF), shelf = Color(0xFF50DCFF), shelfLine = Color(0xFF3A4460),
+            sheet = listOf(Color(0xFF141A2A), Color(0xFF0A0E18)),
+            plateLine = Color(0xFF50DCFF), plateLine2 = Color(0xFF3A4460), plateTop = Color(0xFF3A4460),
+            screw = Color(0xFF8C8C84), screwRim = Color(0xFF2A2E3A), screwCross = Color(0xFF2A2E3A), plateShade = Color(0x0A000000),
+            chipBg = Color(0xFF1E2638), chipBorder = Color(0xFF50DCFF), chipText = Color(0xFFE8F4FF),
+        ),
+    )
+
+    val SKY = Skin(
+        "sky", "NEON SKYLINE", "네온 도시", R.drawable.skin_thumb_sky,
+        R.drawable.deck_base_sky, R.drawable.top_tall_sky, R.drawable.metal_tile_sky, R.drawable.metal_even_sky,
+        R.drawable.hub_l, R.drawable.hub_r, lit("core"),
+        ledOn = Color(0xFF00E6FF), ledOff = Color(0xFF0A3040), ledShine = Color(0xFFC8FFFF),
+        glow = Color(0xFF00DCFF), glowDeep = Color(0xFF0080A0),
+        iconOn = Color(0xFFFF28AA), iconOff = Color(0xFF3C1E6E),
+        ledCover = Color(0xE62A1A64),
+        titleInk = Color(0xFF46207A), searchText = Color(0xFFF0DCFF), searchHint = Color(0xFFA890D0),
+        rackLabel = Color(0xFFF0DCFF),
+        rack = RackColors(
+            panel = listOf(Color(0xFF2A1A64), Color(0xFF1E1050), Color(0xFF3A1470)), edge = Color(0xFFFF32B4), edgeWidth = 1.5f,
+            glow = Color(0xFF00DCFF), grain = Color(0xFF7A5AFF), grainAlpha = 0.10f, grainLines = 14, dots = Color(0xFFFF32B4),
+            head = Color(0xFFF0DCFF), headLine = Color(0xCC00DCFF), shelf = Color(0xFFFF32B4), shelfLine = Color(0xFF8A6AE0),
+            sheet = listOf(Color(0xFF2A1A64), Color(0xFF1E1050)),
+            plateLine = Color(0xFFFF32B4), plateLine2 = Color(0xFF8A6AE0), plateTop = Color(0xFF8A6AE0),
+            screw = Color(0xFF7A5AD0), screwRim = Color(0xFF1E1050), screwCross = Color(0xFF1E1050), plateShade = Color(0x0A000000),
+            chipBg = Color(0xFF3A1470), chipBorder = Color(0xFFFF32B4), chipText = Color(0xFFF0DCFF),
+        ),
+    )
+
+    val all = listOf(CLASSIC, STEEL, STAINLESS, CORE, SUNSET, MANGA, NEON, DUO, VIOLET, LIME, MOON, SKY)
 
     fun byId(id: String?): Skin = all.firstOrNull { it.id == id } ?: CLASSIC
 }
