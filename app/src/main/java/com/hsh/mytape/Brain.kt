@@ -107,10 +107,11 @@ object Brain {
             }
         }
         val wide = widthDp >= 560f
+        fun icon(w: Float) = icons ?: (w * 13.75f / 941f < 6.5f)
         return when {
-            wide && widthDp > heightDp -> Plan("side", true, heightDp * 941f / 1672f, FULL, rotate)
-            wide -> Plan("stack", false, widthDp, STACK, rotate)
-            else -> Plan("full", false, widthDp, FULL, rotate)
+            wide && widthDp > heightDp -> (heightDp * 941f / 1672f).let { Plan("side", true, it, FULL, rotate, icon(it)) }
+            wide -> Plan("stack", false, widthDp, STACK, rotate, false)
+            else -> Plan("full", false, widthDp, FULL, rotate, icon(widthDp))
         }
     }
 
