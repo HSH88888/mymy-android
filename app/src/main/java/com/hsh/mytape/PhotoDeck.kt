@@ -1288,7 +1288,7 @@ private fun IconKeysBand(
 private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
     fun pt(x: Float, y: Float) = Offset(c.x + x * u, c.y + y * u)
     val sw = 2.6f * u
-    fun poly(vararg p: Offset, w: Float = sw) {
+    fun poly(p: List<Offset>, w: Float = sw) {
         val path = Path().apply { moveTo(p[0].x, p[0].y); for (i in 1 until p.size) lineTo(p[i].x, p[i].y) }
         drawPath(path, col, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
@@ -1320,19 +1320,19 @@ private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
             }
         }
         "fs" -> { // 네 모서리
-            for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) poly(pt(sx * 13f, sy * 4f), pt(sx * 13f, sy * 10f), pt(sx * 6f, sy * 10f))
+            for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) poly(listOf(pt(sx * 13f, sy * 4f), pt(sx * 13f, sy * 10f), pt(sx * 6f, sy * 10f)))
         }
         "loop" -> { // 전체 반복 — 네모 고리
-            poly(pt(-12f, 3f), pt(-12f, -6f), pt(8f, -6f)); head(pt(13f, -6f), 1f, 0f, 6.5f)
-            poly(pt(12f, -3f), pt(12f, 6f), pt(-8f, 6f)); head(pt(-13f, 6f), -1f, 0f, 6.5f)
+            poly(listOf(pt(-12f, 3f), pt(-12f, -6f), pt(8f, -6f))); head(pt(13f, -6f), 1f, 0f, 6.5f)
+            poly(listOf(pt(12f, -3f), pt(12f, 6f), pt(-8f, 6f))); head(pt(-13f, 6f), -1f, 0f, 6.5f)
         }
         "shuffle" -> { // 셔플 — 엇갈린 화살표
-            poly(pt(-13f, -7f), pt(-6f, -7f), pt(4f, 7f), pt(9f, 7f)); head(pt(14f, 7f), 1f, 0f, 6.5f)
-            poly(pt(-13f, 7f), pt(-6f, 7f), pt(4f, -7f), pt(9f, -7f)); head(pt(14f, -7f), 1f, 0f, 6.5f)
+            poly(listOf(pt(-13f, -7f), pt(-6f, -7f), pt(4f, 7f), pt(9f, 7f))); head(pt(14f, 7f), 1f, 0f, 6.5f)
+            poly(listOf(pt(-13f, 7f), pt(-6f, 7f), pt(4f, -7f), pt(9f, -7f))); head(pt(14f, -7f), 1f, 0f, 6.5f)
         }
         "once" -> { // 한 번만 →|
             val o = 0.2f
-            poly(pt(-14f + o, 0f), pt(5f + o, 0f)); head(pt(11f + o, 0f), 1f, 0f, 7f); poly(pt(13.5f + o, -9f), pt(13.5f + o, 9f))
+            poly(listOf(pt(-14f + o, 0f), pt(5f + o, 0f))); head(pt(11f + o, 0f), 1f, 0f, 7f); poly(listOf(pt(13.5f + o, -9f), pt(13.5f + o, 9f)))
         }
         "rotlock" -> { // 세로 고정 꺼짐 — 회전 화살표 + 작은 자물쇠
             val ox = -0.3f
@@ -1350,7 +1350,7 @@ private fun DrawScope.keyIcon(kind: String, c: Offset, u: Float, col: Color) {
         else -> { // 세로 고정 켜짐 — 자물쇠
             val oy = -1f
             arc(0f, oy - 3f, 7f, 180f, 360f)
-            poly(pt(-7f, oy - 3f), pt(-7f, oy + 1f)); poly(pt(7f, oy - 3f), pt(7f, oy + 1f))
+            poly(listOf(pt(-7f, oy - 3f), pt(-7f, oy + 1f))); poly(listOf(pt(7f, oy - 3f), pt(7f, oy + 1f)))
             drawRoundRect(col, topLeft = pt(-11f, oy), size = Size(22f * u, 13f * u), cornerRadius = CornerRadius(2.5f * u))
             drawCircle(Color(0xFF1E1A16), radius = 2f * u, center = pt(0f, oy + 6f))
         }
