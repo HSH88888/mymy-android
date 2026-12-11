@@ -276,7 +276,7 @@ object Skins {
         glow = Color(0xFFF02828), glowDeep = Color(0xFF8A0A10),
         iconOn = Color(0xFFF02828), iconOff = Color(0xFF10162F),
         ledCover = Color(0xE67896B4),
-        titleInk = Color(0xFFB4F014), searchText = Color(0xFFEBF5FF), searchHint = Color(0xFFB4C8DC),
+        titleInk = Color(0xFFB4F014), searchText = Color(0xFF10162F), searchHint = Color(0xFF3A4A68),
         rackLabel = Color(0xFF10162F),
         rack = RackColors(
             panel = listOf(Color(0xFF9CBCDC), Color(0xFF7A9CC0), Color(0xFF90B2D4)), edge = Color(0xFF10162F), edgeWidth = 3f,
