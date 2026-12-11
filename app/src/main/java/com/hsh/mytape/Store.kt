@@ -26,11 +26,12 @@ object Tapes {
     /** 카운터 글자 — "MM:SS" (99분 59초에서 멈춤) */
     fun counter(ms: Long): String {
         val safe = if (ms < 0) 0L else ms
-        // 카운터 창은 네 자리 — 99분 59초에서 멈춘다
-        val total = (safe / 1000).coerceAtMost(99L * 60L + 59L)
-        val mm = total / 60
+        // 카운터 창은 다섯 칸 H:MM:SS — 9시간 59분 59초에서 멈춘다
+        val total = (safe / 1000).coerceAtMost(9L * 3600L + 59L * 60L + 59L)
+        val h = total / 3600
+        val mm = total % 3600 / 60
         val ss = total % 60
-        return two(mm) + ":" + two(ss)
+        return h.toString() + ":" + two(mm) + ":" + two(ss)
     }
 
     fun two(v: Long): String = if (v < 10) "0$v" else v.toString()

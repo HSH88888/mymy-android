@@ -675,7 +675,9 @@ private fun CounterDigits(positionMs: Long, modifier: Modifier) {
         val h = size.height
         val tileW = h * 0.62f
         val gap = 2.dp.toPx()
-        val totalW = tileW * 4 + gap * 3 + h * 0.30f
+        val nd = chars.count { it != ':' }
+        val nc = chars.count { it == ':' }
+        val totalW = tileW * nd + gap * (nd - 1) + h * 0.30f * nc
         var x = (size.width - totalW) / 2f
         val top = h * 0.06f
         val bodyH = h * 0.88f

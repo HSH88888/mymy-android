@@ -841,10 +841,10 @@ fn clock(now: i64, tz_min: i64) -> String {
     s
 }
 
-/// 카운터 글자 MM:SS (99:59 에서 멈춤)
+/// 카운터 글자 H:MM:SS — 숫자판 다섯 칸 (9:59:59 에서 멈춤)
 pub fn counter_text(ms: i64) -> String {
-    let total = (ms.max(0) / 1000).min(99 * 60 + 59);
-    format!("{:02}:{:02}", total / 60, total % 60)
+    let total = (ms.max(0) / 1000).min(9 * 3600 + 59 * 60 + 59);
+    format!("{}:{:02}:{:02}", total / 3600, total % 3600 / 60, total % 60)
 }
 
 #[cfg(test)]
@@ -1283,7 +1283,9 @@ mod tests {
 
     #[test]
     fn counter_text_caps() {
-        assert_eq!(counter_text(84_000), "01:24");
-        assert_eq!(counter_text(999_999_999), "99:59");
+        assert_eq!(counter_text(84_000), "0:01:24");
+        // 2시간 21분 12초짜리 모음집 — 예전에는 99:59 에서 멈췄다
+        assert_eq!(counter_text(8_472_000), "2:21:12");
+        assert_eq!(counter_text(999_999_999), "9:59:59");
     }
 }

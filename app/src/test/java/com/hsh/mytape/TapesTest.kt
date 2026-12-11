@@ -9,13 +9,15 @@ import org.junit.Test
 class TapesTest {
 
     @Test fun counterFormatsMinutesAndSeconds() {
-        assertEquals("00:00", Tapes.counter(0))
-        assertEquals("00:07", Tapes.counter(7_400))
-        assertEquals("01:24", Tapes.counter(84_000))
-        assertEquals("09:59", Tapes.counter(599_000))
-        assertEquals("00:00", Tapes.counter(-5_000))
-        // 99분을 넘으면 99:59에서 멈춘다 (카운터 창이 네 자리)
-        assertEquals("99:59", Tapes.counter(100 * 60 * 1000))
+        assertEquals("0:00:00", Tapes.counter(0))
+        assertEquals("0:00:07", Tapes.counter(7_400))
+        assertEquals("0:01:24", Tapes.counter(84_000))
+        assertEquals("0:09:59", Tapes.counter(599_000))
+        assertEquals("0:00:00", Tapes.counter(-5_000))
+        // 숫자판 다섯 칸 H:MM:SS — 1시간 넘는 모음집도 그대로 (예전에는 99:59 에서 멈췄다)
+        assertEquals("1:40:00", Tapes.counter(100 * 60 * 1000))
+        assertEquals("2:21:12", Tapes.counter(8_472_000))
+        assertEquals("9:59:59", Tapes.counter(99L * 3600 * 1000))
     }
 
     @Test fun lengthLooksLikeAClock() {

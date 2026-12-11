@@ -167,9 +167,11 @@ private val CLEAR_X = Spot(732f, 168f, 50f, 56f)
 private val MIC = Spot(782f, 146f, 76f, 98f)
 // RESET 자리 → REPEAT · SHUFFLE 버튼 (글자까지 누르는 자리), 버튼 가운데 LED
 // 카운터 줄: 원래 RESET 자리에 REPEAT 하나 (버튼+글자를 누르는 자리), 버튼 가운데 LED
-private val REPEAT_BTN = Spot(672f, 1036f, 140f, 60f)
-private val REPEAT_LED = Offset(701f, 1062f)
-private val COUNTER_LABEL = Spot(100f, 1036f, 170f, 60f)
+// 숫자판 줄 — 판(90~850) 정가운데에 다섯 칸 창(312~628), 양쪽 묶음은 판 끝과 창 사이 정가운데
+// (사진에서 COUNTER 묶음 +10, REPEAT 묶음 −4 옮김)
+private val REPEAT_BTN = Spot(668f, 1036f, 140f, 60f)
+private val REPEAT_LED = Offset(697f, 1062f)
+private val COUNTER_LABEL = Spot(110f, 1036f, 170f, 60f)
 // 맨 위 건반 3개 — 같은 크기, 양쪽 여백 같게
 // 맨 위 건반 4개 — 같은 폭(191.25)·같은 간격(22), 양끝 여백 그대로
 private val KEY_BG = Spot(55f, 38f, 191.25f, 76f)
@@ -177,11 +179,16 @@ private val KEY_FS = Spot(268.25f, 38f, 191.25f, 76f)
 private val KEY_SH = Spot(481.5f, 38f, 191.25f, 76f)
 private val KEY_PL = Spot(694.75f, 38f, 191.25f, 76f)
 private val MADE_IN = Spot(736f, 1566f, 170f, 56f)
-private val COUNTER_WINDOW = Spot(340f, 1032f, 262f, 72f)
-private val LED = Offset(135f, 1066f)
-private val COUNTER_CELLS = listOf(349f to 397f, 404f to 452f, 483f to 532f, 537f to 586f)
-private const val COUNTER_TOP = 1040f
-private const val COUNTER_BOTTOM = 1097f
+private val COUNTER_WINDOW = Spot(312f, 1032f, 316f, 72f)
+private val LED = Offset(145f, 1066f)
+/** 다섯 칸 H : MM : SS — 숫자 묶음(330~610)이 창 가운데 */
+private val COUNTER_CELLS = listOf(330f to 374f, 398f to 442f, 448f to 492f, 516f to 560f, 566f to 610f)
+/** 두 점(:) 가운데 x */
+private val COUNTER_COLONS = listOf(386f, 504f)
+/** 남은 시간일 때 앞에 붙는 마이너스 — 창 왼쪽 여백 */
+private val COUNTER_MINUS = Spot(315f, 1066.5f, 11f, 4f)
+private const val COUNTER_TOP = 1043f
+private const val COUNTER_BOTTOM = 1094f
 // 릴 — 가운데, 흰 바퀴(허브) 반지름, 감긴 테이프 최소·최대 반지름 (사진 단위)
 private val REEL_CENTERS = listOf(Offset(312.5f, 660f), Offset(627.5f, 660f))
 private const val HUB_R = 80f
@@ -648,6 +655,28 @@ private fun PhotoBand(
             COUNTER_CELLS.forEachIndexed { i, (x0, x1) ->
                 val cell = Spot(x0, COUNTER_TOP, x1 - x0, COUNTER_BOTTOM - COUNTER_TOP)
                 FlipDigit(text.getOrNull(i) ?: '0', pxPerUnit, Modifier.at(cell))
+            }
+            // 두 점(:) + 남은 시간이면 앞에 마이너스
+            Canvas(Modifier.at(Spot(COUNTER_WINDOW.x, COUNTER_TOP, COUNTER_WINDOW.w, COUNTER_BOTTOM - COUNTER_TOP))) {
+                val s = size.width / COUNTER_WINDOW.w
+                val cy = (COUNTER_BOTTOM - COUNTER_TOP) / 2f
+                val dot = 4.5f
+                COUNTER_COLONS.forEach { cx ->
+                    for (dy in listOf(-8.5f, 8.5f)) {
+                        drawRoundRect(
+                            Color(0xFFC8C3B9),
+                            topLeft = Offset((cx - COUNTER_WINDOW.x - dot / 2f) * s, (cy + dy - dot / 2f) * s),
+                            size = Size(dot * s, dot * s), cornerRadius = CornerRadius(0.8f * s),
+                        )
+                    }
+                }
+                if (state.remain) {
+                    drawRoundRect(
+                        Color(0xFFDAD8D2),
+                        topLeft = Offset((COUNTER_MINUS.x - COUNTER_WINDOW.x) * s, (COUNTER_MINUS.y - COUNTER_TOP - COUNTER_MINUS.h / 2f) * s),
+                        size = Size(COUNTER_MINUS.w * s, COUNTER_MINUS.h * s), cornerRadius = CornerRadius(1f * s),
+                    )
+                }
             }
             LedButton(Modifier.at(REPEAT_BTN), REPEAT_LED, REPEAT_BTN, state.repeatOne, pxPerUnit) { actions.onRepeat() }
         }
