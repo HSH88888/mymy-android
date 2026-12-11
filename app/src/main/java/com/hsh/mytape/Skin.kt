@@ -78,6 +78,7 @@ object Skins {
     private val classicLit = listOf(R.drawable.lit_rew, R.drawable.lit_play, R.drawable.lit_pause, R.drawable.lit_stop, R.drawable.lit_ff)
     private fun lit(s: String) = when (s) {
         "core" -> listOf(R.drawable.lit_rew_core, R.drawable.lit_play_core, R.drawable.lit_pause_core, R.drawable.lit_stop_core, R.drawable.lit_ff_core)
+        "duo" -> listOf(R.drawable.lit_rew_duo, R.drawable.lit_play_duo, R.drawable.lit_pause_duo, R.drawable.lit_stop_duo, R.drawable.lit_ff_duo)
         "sunset" -> listOf(R.drawable.lit_rew_sunset, R.drawable.lit_play_sunset, R.drawable.lit_pause_sunset, R.drawable.lit_stop_sunset, R.drawable.lit_ff_sunset)
         else -> listOf(R.drawable.lit_rew_manga, R.drawable.lit_play_manga, R.drawable.lit_pause_manga, R.drawable.lit_stop_manga, R.drawable.lit_ff_manga)
     }
@@ -225,7 +226,49 @@ object Skins {
         ),
     )
 
-    val all = listOf(CLASSIC, STEEL, STAINLESS, CORE, SUNSET, MANGA, NEON)
+    val DUO = Skin(
+        "duo", "DUO LIGHT", "핑크·블루 빛", R.drawable.skin_thumb_duo,
+        R.drawable.deck_base_duo, R.drawable.top_tall_duo, R.drawable.metal_tile_duo, R.drawable.metal_even_duo,
+        R.drawable.hub_l, R.drawable.hub_r, lit("duo"),
+        ledOn = Color(0xFFFF5CC0), ledOff = Color(0xFF4A2050), ledShine = Color(0xFFFFD0F0),
+        glow = Color(0xFFFF5CC0), glowDeep = Color(0xFFA02070),
+        iconOn = Color(0xFFFF3CAF), iconOff = Color(0xFF3C1468),
+        ledCover = Color(0xE6A08CC0),
+        titleInk = Color(0xFFE0A8FF), searchText = Color(0xFF2A0A50), searchHint = Color(0xFF6A4A90),
+        rackLabel = Color(0xFFF4E8FF),
+        rack = RackColors(
+            panel = listOf(Color(0xFFE8C8EE), Color(0xFFC0B8EC), Color(0xFFA8C4F8)), edge = Color(0xFFFF3CAF), edgeWidth = 1.5f,
+            glow = Color(0xFF5A8CFF), grain = Color(0xFFFFFFFF), grainAlpha = 0.18f, grainLines = 12,
+            head = Color(0xFF3C1468), headLine = Color(0xCC5A82FF), shelf = Color(0xFF7A5AD0), shelfLine = Color(0xFFF4E8FF),
+            sheet = listOf(Color(0xFF4A1A86), Color(0xFF2E0C5C)),
+            plateLine = Color(0xFFFF3CAF), plateLine2 = Color(0xFFB490F0), plateTop = Color(0xFFB490F0),
+            screw = Color(0xFFC8BCE8), screwRim = Color(0xFF6A3CA0), screwCross = Color(0xFF6A3CA0), plateShade = Color(0x0A000000),
+            chipBg = Color(0xFFB490F0), chipBorder = Color(0xFFFF3CAF), chipText = Color(0xFF2A0A58),
+        ),
+    )
+
+    val VIOLET = Skin(
+        "violet", "VIOLET HAZE", "보라 안개", R.drawable.skin_thumb_violet,
+        R.drawable.deck_base_violet, R.drawable.top_tall_violet, R.drawable.metal_tile_violet, R.drawable.metal_even_violet,
+        R.drawable.hub_l, R.drawable.hub_r, lit("core"),
+        ledOn = Color(0xFF78BEFF), ledOff = Color(0xFF1A2A50), ledShine = Color(0xFFD0E8FF),
+        glow = Color(0xFF78A0FF), glowDeep = Color(0xFF3050B0),
+        iconOn = Color(0xFFFF3CAF), iconOff = Color(0xFF1E1446),
+        ledCover = Color(0xE6401A70),
+        titleInk = Color(0xFFF0EBFF), searchText = Color(0xFFEDE0FF), searchHint = Color(0xFFB49CDC),
+        rackLabel = Color(0xFFF0E0FF),
+        rack = RackColors(
+            panel = listOf(Color(0xFF6E30B8), Color(0xFF4A1A88), Color(0xFF5C26A4)), edge = Color(0xFF78A0FF), edgeWidth = 1.5f,
+            glow = Color(0xFF6E96FF), grain = Color(0xFFC8A8FF), grainAlpha = 0.12f, grainLines = 14, dots = Color(0xFFFF3CAF),
+            head = Color(0xFFF0E0FF), headLine = Color(0xCCFF3CAF), shelf = Color(0xFFFF3CAF), shelfLine = Color(0xFFC8A8FF),
+            sheet = listOf(Color(0xFF4A1A88), Color(0xFF2E0C5C)),
+            plateLine = Color(0xFF78A0FF), plateLine2 = Color(0xFFB490F0), plateTop = Color(0xFFB490F0),
+            screw = Color(0xFF8A60D0), screwRim = Color(0xFF2A0A58), screwCross = Color(0xFF2A0A58), plateShade = Color(0x0A000000),
+            chipBg = Color(0xFF5C26A4), chipBorder = Color(0xFF78A0FF), chipText = Color(0xFFF0E0FF),
+        ),
+    )
+
+    val all = listOf(CLASSIC, STEEL, STAINLESS, CORE, SUNSET, MANGA, NEON, DUO, VIOLET)
 
     fun byId(id: String?): Skin = all.firstOrNull { it.id == id } ?: CLASSIC
 }

@@ -133,6 +133,18 @@ class PreviewTest {
     )
 
     @Test
+    fun skinDuo() = render(statePlaying().copy(skin = "duo"), "", "$dir/mytape-skin-duo-preview.png")
+
+    @Test
+    fun skinViolet() = render(statePlaying().copy(skin = "violet"), "", "$dir/mytape-skin-violet-preview.png")
+
+    @Test
+    fun skinVioletRack() = render(
+        statePlaying(listOf(rack[0], Tape("newTapeId01", "새로 찾은 곡 (별 안 누름)", "x", 200))).copy(listOpen = true, tab = "B", skin = "violet", remain = true),
+        "lofi", "$dir/mytape-skin-violet-rack-preview.png",
+    )
+
+    @Test
     fun skinPicker() = render(statePlaying().copy(skinPicker = true, skin = "core"), "", "$dir/mytape-skin-picker-preview.png")
 
     @Test
