@@ -268,7 +268,7 @@ object Skins {
         ),
     )
 
-    val LIME = Skin(
+    val LIME_RUSH = Skin(
         "lime", "LIME RUSH", "라임 · 만화", R.drawable.skin_thumb_lime,
         R.drawable.deck_base_lime, R.drawable.top_tall_lime, R.drawable.metal_tile_lime, R.drawable.metal_even_lime,
         R.drawable.hub_l, R.drawable.hub_r, lit("manga"),
@@ -331,7 +331,7 @@ object Skins {
         ),
     )
 
-    val all = listOf(CLASSIC, STEEL, STAINLESS, CORE, SUNSET, MANGA, NEON, DUO, VIOLET, LIME, MOON, SKY)
+    val all = listOf(CLASSIC, STEEL, STAINLESS, CORE, SUNSET, MANGA, NEON, DUO, VIOLET, LIME_RUSH, MOON, SKY)
 
     fun byId(id: String?): Skin = all.firstOrNull { it.id == id } ?: CLASSIC
 }
